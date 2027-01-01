@@ -305,6 +305,8 @@ fun TitleBlock(t: Track, big: Boolean, modifier: Modifier = Modifier) {
                     contentPadding = PaddingValues(horizontal = 3.dp, vertical = 3.dp)) {
                     if (film != null) item { Credit("Movie", if (finding) "Opening…" else film, big) { collection(true) } }
                     artists.firstOrNull()?.let { a -> item { Credit("Artist", a.name, big) { nav.artist(a) } } }
+                    if (x.source == Source.YouTube) item { val host = LocalApp.current; var looking by remember { mutableStateOf(false) }
+                        Credit("Similar", if (looking) "Looking…" else "Similar songs", big) { if (!looking) { looking = true; host.player.alike { n -> looking = false; if (n > 0) nav.side = "queue" else host.say("No similar songs were found. Try again in a moment") } } } }
                     if (album != null && !album.name.replace(soundtrack, "").trim().equals(film, true) && !album.name.equals(x.title, true) && (film == null || !fromFilm.containsMatchIn(album.name))) item {
                         Credit(if (x.source == Source.Archive && album.id?.startsWith(FreeAlbums.MARK) != true) "Concert" else "Album", album.name, big) { collection(false) }
                     }

@@ -23,6 +23,14 @@ class PlayerTest {
         val p = Player(e, s, Library(dir, CoroutineScope(Dispatchers.IO)).also { lib = it }, { t, _ -> gate.await(); Stream("/x/${t.id}", "FLAC") }).also { it.similar = { id, more -> asked += id to more; YtMusic.Station(answer(asked.size), "n${asked.size}", null) } }; f(p, e) { gate.complete(Unit); gate = CompletableDeferred() }; s.cancel(); dir.deleteRecursively(); Unit }
     private suspend fun settle() = delay(60)
 
+    /** A tapped song of a row has the rest of the row behind it, also when nothing similar can be found. */
+    @Test fun aRowGoesOn() = with { p, _, open -> answer = { emptyList() }; var told = 0; p.last = { told++ }
+        p.playRow(tube.map { Song(it) }, Song(tube[1]), "Row"); settle(); open(); settle(); assertEquals("t1", p.queue.value.current?.id)
+        p.next(); settle(); open(); settle(); assertEquals("t2", p.queue.value.current?.id); p.next(); settle(); assertEquals("says so instead of doing nothing", 1, told); assertEquals("t2", p.queue.value.current?.id) }
+    @Test fun similarSongsReplaceWhatComes() = with { p, _, open -> p.play(tube, 0, "List"); settle(); open(); settle(); var n = -1
+        p.alike { n = it }; settle(); assertEquals(5, n); assertEquals("t0", asked.last().first); val q = p.queue.value; assertEquals(6, q.tracks.size); assertEquals("t0", q.current?.id); assertTrue(q.open && q.upNext.all { it.id.startsWith("more") })
+        p.next(); settle(); open(); settle(); assertTrue(p.queue.value.current!!.id.startsWith("more")); answer = { emptyList() }; p.alike { n = it }; settle(); assertEquals(0, n); assertEquals("the queue stays", 6, p.queue.value.tracks.size) }
+
     @Test fun selectedSongsExcludeRadioAndKeepDuplicates() = with { p, e, open ->
         p.play(listOf(a, b))
         p.cycleRepeat()

@@ -91,7 +91,10 @@ fun QueueState.playsQueued(songs: List<Track>): Boolean {
 /** The queue, and what happens when. The same on every platform. */
 class Player(private val engine: Engine, private val scope: CoroutineScope, private val library: Library, private val streams: suspend (Track, Boolean) -> Stream) : Engine.Listener {
     /** More songs like the one with this id, or the next part of a station. */
-    internal var similar: suspend (String, String?) -> YtMusic.Station = { id, more -> if (more != null) YtMusic.radioMore(more) else YtMusic.radio(id) }
+    internal var similar: suspend (String, String?) -> YtMusic.Station = { id, more -> if (more != null) YtMusic.radioMore(more) else {
+        // A video that YouTube Music doesn't know has a page on YouTube, with what goes on from there.
+        val s = try { YtMusic.radio(id) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        s?.takeIf { x -> x.tracks.any { it.id != id } } ?: YouTube.related(id) } }
     private val _queue = MutableStateFlow(QueueState()); val queue: StateFlow<QueueState> = _queue
     private val _state = MutableStateFlow(PlayState()); val state: StateFlow<PlayState> = _state
     /** The part that is repeated, or the beginning of one. */
@@ -176,6 +179,8 @@ class Player(private val engine: Engine, private val scope: CoroutineScope, priv
     }
     /** One song that was picked by itself. Similar songs follow if endless music is on; otherwise it plays alone. */
     fun playSong(t: Track, from: String) { if (t.source == Source.YouTube && library.data.value.settings.autoplay) playRadio(t, from) else play(listOf(t), 0, from) }
+    /** A song from a row of suggestions: the rest of the row follows it, and then similar songs if endless music is on. */
+    fun playRow(row: List<Song>, e: Song, from: String) = row.map { it.track }.let { l -> play(l, l.indexOfFirst { it.id == e.track.id }.coerceAtLeast(0), from, after = After.Similar) }
     /** The list whose later songs are still on their way, and the song at its present end that waits for them. */
     private var filling: Long? = null; private var hungry: Long? = null
     private val fills get() = filling == turn
@@ -228,7 +233,7 @@ class Player(private val engine: Engine, private val scope: CoroutineScope, priv
     fun next(byHand: Boolean = true) {
         val q = _queue.value; if (q.index < 0) return
         val i = when { !byHand && q.repeat == Repeat.One -> q.index; q.index < q.tracks.lastIndex -> q.index + 1; fills -> { hungry = generation; return }; q.repeat == Repeat.All -> 0; else -> -1 }
-        if (i >= 0) jump(i, byHand) else if (byHand && !grows) last() else if (byHand) grow { if (_queue.value.index < _queue.value.tracks.lastIndex) jump(_queue.value.index + 1) }
+        if (i >= 0) jump(i, byHand) else if (byHand && !grows) last() else if (byHand) grow(none = last) { if (_queue.value.index < _queue.value.tracks.lastIndex) jump(_queue.value.index + 1) }
     }
     fun previous() { if (positionMs > 4000 && _queue.value.current?.live != true || _queue.value.index <= 0) { seek(0); resume() } else jump(_queue.value.index - 1) }
     fun jump(i: Int, byHand: Boolean = true) { if (i !in _queue.value.tracks.indices) return; leave(); _queue.update { it.copy(index = i) }; retried = null; tries = 0; start(0) }
@@ -359,7 +364,13 @@ class Player(private val engine: Engine, private val scope: CoroutineScope, priv
         }
     }
     /** Lets the station play on: more songs like these. */
-    private fun grow(first: Boolean = false, then: () -> Unit = {}) {
+    /** Puts songs like the one that plays behind it, in place of what was still to come. [done] hears how many were found. */
+    fun alike(done: (Int) -> Unit = {}) { val t = _queue.value.current ?: return done(0); if (t.source != Source.YouTube) return done(0); val now = turn
+        scope.launch { val got = try { withContext(Dispatchers.Default) { similar(t.id, null) } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            val l = got?.tracks.orEmpty().filter { it.id != t.id }.distinctBy { it.id }; if (turn != now || _queue.value.current?.id != t.id) return@launch; if (l.isEmpty()) return@launch done(0)
+            growing?.cancel(); station = got?.next; root = t; filling = null
+            _queue.update { q -> q.copy(tracks = q.tracks.take(q.index + 1) + l, open = true, once = false, shuffled = false, repeat = Repeat.Off) }; order = _queue.value.tracks; again(); remember(); done(l.size) } }
+    private fun grow(first: Boolean = false, none: () -> Unit = {}, then: () -> Unit = {}) {
         if (!grows || fills) return
         growing?.takeIf { it.isActive }?.let { g -> scope.launch { g.join(); if (!g.isCancelled) then() }; return }
         val seed = _queue.value.tracks.lastOrNull { it.source == Source.YouTube } ?: return
@@ -370,9 +381,10 @@ class Player(private val engine: Engine, private val scope: CoroutineScope, priv
                 val got = runCatching { withContext(Dispatchers.Default) { similar(seed.id, station) } }.onFailure { if (it is CancellationException) throw it }.getOrNull() ?: break
                 station = got.next
                 val have = (_queue.value.tracks + fresh).mapTo(HashSet()) { it.id }
-                fresh += withContext(Dispatchers.Default) { val d = library.data.value; val tongues = Tongues.chosen(d.settings); val own = root?.let { Tongues.of(it, d)?.tongue }; library.taste().order(got.tracks.filter { it.id !in have && Tongues.fits(it, d, tongues, own) }) }
+                fresh += withContext(Dispatchers.Default) { val d = library.data.value; val tongues = Tongues.chosen(d.settings); val own = (root ?: seed).let { Tongues.of(it, d)?.tongue }; library.taste().order(got.tracks.filter { it.id !in have && Tongues.fits(it, d, tongues, own) }) }
                 if (fresh.size >= 5 || station == null) break
             }
+            if (fresh.isEmpty()) none()
             if (fresh.isEmpty() || !grows) return@launch
             if (!first) fresh.mapTo(grown) { it.id }
             _queue.update { it.copy(tracks = it.tracks + fresh) }; order = order + fresh; remember(); then(); ahead()
