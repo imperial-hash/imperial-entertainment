@@ -73,16 +73,23 @@ class YouTubeReadTest {
     }
     @Test fun readsPlaylists() = kotlinx.coroutines.runBlocking {
         val l = sample("chpl.json"); YouTube.wire = { _, _ -> l }; val p = YouTube.playlists(); p.take(4).forEach(::println)
-        assertEquals("yt:LL", p[0].id); assertTrue(p.size > 10); assertTrue(p.drop(2).all { it.art != null && it.id.startsWith("yt:PL") && it.title.isNotBlank() })
+        assertEquals("yt:LL", p[1].id); assertTrue(p.size > 10); assertTrue(p.drop(3).all { it.art != null && it.id.startsWith("yt:PL") && it.title.isNotBlank() })
     }
     @Test fun homeSurvivesOneMissingSubject() = kotlinx.coroutines.runBlocking {
         val l = sample("next.json"); val asked = java.util.Collections.synchronizedList(ArrayList<String>()); YouTube.wire = { _, b -> val q = (b["query"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty(); asked += q; if (q == "music") throw java.io.IOException("no") else l }
         val f = YouTube.home(null, "Trinidad and Tobago", null); assertEquals(4, f.shelves.size); assertEquals("Trinidad and Tobago news", f.shelves[0].title); assertTrue("Trinidad and Tobago news" in asked)
     }
+    /** An account without a channel still shows what it played, liked and saved. */
+    @Test fun noChannelIsNeeded() = kotlinx.coroutines.runBlocking { val videos = sample("next.json"); val lists = sample("chpl.json")
+        YouTube.account = Me; YouTube.wire = { _, b -> if (b["browseId"].str == "FEplaylist_aggregation") lists else videos }
+        val all = YouTube.playlists(); assertEquals(listOf("yt:HISTORY", "yt:LL", "yt:WL"), all.take(3).map { it.id }); assertTrue(all.size > 3); assertTrue(YtMusic.collection(all[0]).tracks.isNotEmpty())
+        YouTube.wire = { _, b -> if (b["browseId"].str == "FEplaylist_aggregation") throw HttpError(404, "https://x/") else videos }; assertEquals(3, YouTube.playlists().size); YouTube.account = null
+        YouTube.device = Phone; var likes = """{"items":[{"id":"aaaaaaaaaaa"}]}"""; YouTube.apiWire = { q -> if (q.startsWith("playlists")) throw java.io.IOException(YouTube.NO_CHANNEL) else Json.parseToJsonElement(likes) }
+        YouTube.tryDevice(); assertEquals(listOf("yt:LL"), YouTube.playlists().map { it.id }); likes = """{"items":[]}"""; assertEquals(YouTube.NO_CHANNEL, runCatching { YouTube.tryDevice() }.exceptionOrNull()?.message) }
     @Test fun signedInHomeStaysSorted() = kotlinx.coroutines.runBlocking {
         val l = sample("next.json"); val ids = java.util.Collections.synchronizedList(ArrayList<String>()); YouTube.account = Me; YouTube.wire = { _, b -> b["browseId"].str?.let { ids += it }; l }
-        val f = YouTube.home(null, "Trinidad and Tobago", null); assertEquals(listOf("Recommended for you", "Trinidad and Tobago news", "Music", "Podcasts", "Comedy", "Sports"), f.shelves.map { it.title }); assertTrue(f.shelves.none { it.flat }); assertEquals(listOf("FEwhat_to_watch"), ids.toList())
-        assertEquals("For you", f.chips.first().title); val own = YouTube.home("For you", "", null); assertTrue(own.shelves.single().flat); assertEquals(2, ids.size)
+        val f = YouTube.home(null, "Trinidad and Tobago", null); assertEquals(listOf("Recently played on YouTube", "Recommended for you", "Your liked videos", "Trinidad and Tobago news", "Music", "Podcasts", "Comedy", "Sports"), f.shelves.map { it.title }); assertTrue(f.shelves.none { it.flat }); assertEquals(setOf("FEhistory", "FEwhat_to_watch", "VLLL"), ids.toSet())
+        assertEquals("For you", f.chips.first().title); val own = YouTube.home("For you", "", null); assertTrue(own.shelves.single().flat); assertEquals(4, ids.size)
         YouTube.account = null; assertEquals("News", YouTube.chips.first().title)
     }
 }

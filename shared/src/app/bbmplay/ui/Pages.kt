@@ -346,11 +346,11 @@ private fun FlatShelf(x: Shelf) = Column { if (x.title.isNotEmpty()) Heading(x.t
 private fun TubeAccount() { val app = LocalApp.current; val p = paint; val menu = LocalMenu.current; val signed by YouTube.signed.collectAsState(); val linked by YouTube.linked.collectAsState()
     if (signed || linked != null) { val l = load("yt-lists") { YouTube.playlists() }; when (val s = l.state.value) { is Load.Done -> ShelfView(Shelf("Your playlists", s.v.map { Tile(it) }, strap = "FROM YOUR YOUTUBE ACCOUNT")); is Load.Failed -> Sorry(s.why) { l.again() }; else -> Busy() } }
     else { val sh = RoundedCornerShape(22.dp); Row(Modifier.fillMaxWidth().padding(horizontal = side()).tap(sh, sink = 0.985f, label = "Sign in to YouTube") { menu(waysIn(app)) }.clip(sh).background(p.panel.part(if (p.dark) 0.72f else 0.92f)).border(1.dp, p.line, sh).padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-        Lens(Icons.AutoMirrored.Rounded.QueueMusic, 40.dp); Spacer(Modifier.width(14.dp)); Column(Modifier.weight(1f)) { T("Sign in to YouTube", Type.item); T("For your playlists and recommendations", Type.small, color = p.soft) }; Ic(Icons.AutoMirrored.Rounded.KeyboardArrowRight, 22.dp, p.faint) } }
+        Lens(Icons.AutoMirrored.Rounded.QueueMusic, 40.dp); Spacer(Modifier.width(14.dp)); Column(Modifier.weight(1f)) { T("Sign in to YouTube", Type.item); T("Recently played, liked videos and playlists", Type.small, color = p.soft) }; Ic(Icons.AutoMirrored.Rounded.KeyboardArrowRight, 22.dp, p.faint) } }
 }
 
 /** The two ways to the user's own YouTube. */
-internal fun waysIn(app: Bbm) = Menu.Quick("Sign in to YouTube", "Choose how", acts = listOf(QuickAct(Icons.Rounded.Person, "Use an account on this phone", "Playlists and liked videos. No password") { app.platform.linkAccount() }, QuickAct(Icons.Rounded.Language, "Full sign-in", "Also Watch later and recommendations") { app.platform.signIn() }))
+internal fun waysIn(app: Bbm) = Menu.Quick("Sign in to YouTube", "Choose how", acts = listOf(QuickAct(Icons.Rounded.Language, "Full sign-in (recommended)", "Recently played, liked videos, saved playlists and recommendations") { app.platform.signIn() }, QuickAct(Icons.Rounded.Person, "Use an account on this phone", "Faster, but only your own playlists and liked videos") { app.platform.linkAccount() }))
 
 @Composable
 private fun NewForYou(roots: List<String>, market: String, show: @Composable (Shelf) -> Unit) {

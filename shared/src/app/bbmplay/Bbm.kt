@@ -681,7 +681,7 @@ class Updates(private val app: Bbm) {
                 ready = null
                 card = false
             }
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { if (!quiet && !stale()) note = if ((e as? HttpError)?.code == 404) "You have the newest version" else "Couldn't look for updates: ${e.message}" }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { if (!quiet && !stale()) note = if ((e as? HttpError)?.code == 404) "The update page isn't public, or has no release yet" else "Couldn't look for updates: ${e.message}" }
     }
     private val dir get() = File(app.platform.cache, "update"); private var offered = ""; private var hand = false
     private fun sum(f: File): String { val md = java.security.MessageDigest.getInstance("SHA-256"); f.inputStream().use { i -> val b = ByteArray(1 shl 16); while (true) { val k = i.read(b); if (k < 0) break; md.update(b, 0, k) } }; return md.digest().joinToString("") { "%02x".format(it) } }

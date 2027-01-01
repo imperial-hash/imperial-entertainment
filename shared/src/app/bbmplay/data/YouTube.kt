@@ -77,12 +77,15 @@ object YouTube {
             "accessNotConfigured", "SERVICE_DISABLED" -> "YouTube Data API v3 is switched off in the Google Cloud project. Enable it there and try again in a few minutes"
             "quotaExceeded", "dailyLimitExceeded" -> "Google's daily limit for this app is used up. It begins again tomorrow"
             "insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT" -> "The app wasn't allowed to see YouTube. Choose the account again and allow it"
-            "channelNotFound" -> "This Google account has no YouTube channel yet"
+            "channelNotFound" -> NO_CHANNEL
             else -> "Google answered: ${e["message"].str ?: "error"} ($code)" } }
     /** Fails with the reason when the account of the device cannot be read. */
-    suspend fun tryDevice() { api("playlists?part=id&mine=true&maxResults=1") }
+    suspend fun tryDevice() { try { api("playlists?part=id&mine=true&maxResults=1") } catch (e: IOException) { if (e.message != NO_CHANNEL) throw e
+        // Without a channel there are no lists, but there can be liked videos.
+        if (try { api("videos?part=id&myRating=like&maxResults=1")["items"].list.isEmpty() } catch (x: CancellationException) { throw x } catch (_: Exception) { true }) throw e } }
+    const val NO_CHANNEL = "Google's quick sign-in can't read this account. Use the full sign-in instead: it shows what you played recently, your liked videos and your saved playlists, with or without a channel."
     private suspend fun apiPlaylists(): List<Card> { val found = arrayListOf(Card(Kind.Playlist, "${MINE}LL", "Liked videos", "YouTube")); var page = ""
-        repeat(10) { val d = api("playlists?part=snippet,contentDetails&mine=true&maxResults=50$page")
+        repeat(10) { val d = try { api("playlists?part=snippet,contentDetails&mine=true&maxResults=50$page") } catch (e: IOException) { if (e.message == NO_CHANNEL) return found; throw e }
             found += d["items"].list.mapNotNull { p -> val s = p["snippet"]; val n = p.at("contentDetails", "itemCount").long; Card(Kind.Playlist, MINE + (p["id"].str ?: return@mapNotNull null), s["title"].str ?: return@mapNotNull null, if (n == 1L) "1 video" else if (n != null) "$n videos" else "YouTube", picture(s)) }
             page = "&pageToken=" + (d["nextPageToken"].str ?: return found) }
         return found }
@@ -106,6 +109,10 @@ object YouTube {
     private val topics = listOf("News", "Music", "Podcasts", "Comedy", "Sports", "Documentaries", "Gaming", "Cooking")
     private const val OWN = "For you"
     val chips: List<Mood> get() = ((if (_signed.value) listOf(OWN) else emptyList()) + topics).map { Mood(it, 0L, MINE, it) }
+    /** What the account played last, on any of its devices. */
+    private const val HISTORY = "yt:HISTORY"
+    private suspend fun history() = ask("browse", true) { put("browseId", "FEhistory") }
+    private suspend fun liked(): List<Entry> = collection(Card(Kind.Playlist, "${MINE}LL", "Liked videos")).tracks.map { Song(it) }
     private suspend fun recommended() = read(ask("browse", true) { put("browseId", "FEwhat_to_watch") })
     private fun query(topic: String, place: String) = if (topic == "News" && place.isNotEmpty()) "$place news" else topic.lowercase()
 
@@ -116,7 +123,7 @@ object YouTube {
         var why: Exception? = null
         suspend fun part(title: String, read: suspend () -> List<Entry>): Shelf? = try { Shelf(title, read().take(20)).takeIf { it.entries.isNotEmpty() } } catch (e: CancellationException) { throw e } catch (e: Exception) { why = e; null }
         val shelves = coroutineScope {
-            ((if (_signed.value) listOf(async { part("Recommended for you") { recommended().entries } }) else emptyList()) + listOfNotNull(seed?.let { s -> async { part("Because you played ${s.title}") { related(s.id).tracks.map { Song(it) } } } }) +
+            ((if (_signed.value) listOf(async { part("Recently played on YouTube") { read(history()).entries } }, async { part("Recommended for you") { recommended().entries } }) else emptyList()) + (if (_signed.value || byDevice) listOf(async { part("Your liked videos") { liked() } }) else emptyList()) + listOfNotNull(seed?.let { s -> async { part("Because you played ${s.title}") { related(s.id).tracks.map { Song(it) } } } }) +
                 topics.take(5).map { t -> async { part(if (t == "News" && place.isNotEmpty()) "$place news" else t) { search(query(t, place)).entries } } }).awaitAll().filterNotNull()
         }
         if (shelves.isEmpty()) throw why ?: IOException("YouTube sent nothing")
@@ -132,9 +139,10 @@ object YouTube {
     // ---- the user's playlists
     suspend fun playlists(): List<Card> = if (byDevice) apiPlaylists() else try { webPlaylists() } catch (e: CancellationException) { throw e } catch (e: IOException) { if (e.message == AGAIN && _linked.value != null) apiPlaylists() else throw e }
     private suspend fun webPlaylists(): List<Card> {
-        val fixed = listOf(Card(Kind.Playlist, "${MINE}LL", "Liked videos", "YouTube"), Card(Kind.Playlist, "${MINE}WL", "Watch later", "YouTube"))
-        val found = ArrayList<Card>(); var d = ask("browse", true) { put("browseId", "FEplaylist_aggregation") }; var pages = 0
-        while (true) { found += d.all("lockupViewModel").mapNotNull(::list); val n = next(d)?.takeIf { ++pages < 10 } ?: break; d = ask("browse", true) { put("continuation", n) } }
+        val fixed = listOf(Card(Kind.Playlist, HISTORY, "Recently played", "YouTube"), Card(Kind.Playlist, "${MINE}LL", "Liked videos", "YouTube"), Card(Kind.Playlist, "${MINE}WL", "Watch later", "YouTube"))
+        // An account without a channel may have no page of playlists; what it played and liked is there all the same.
+        val found = ArrayList<Card>(); try { var d = ask("browse", true) { put("browseId", "FEplaylist_aggregation") }; var pages = 0
+        while (true) { found += d.all("lockupViewModel").mapNotNull(::list); val n = next(d)?.takeIf { ++pages < 10 } ?: break; d = ask("browse", true) { put("continuation", n) } } } catch (e: HttpError) { if (e.code == 401) throw e }
         return (fixed + found).distinctBy { it.id }
     }
     private fun list(v: JsonElement): Card? {
@@ -167,6 +175,7 @@ object YouTube {
 
     suspend fun collection(card: Card): Collection {
         if (card.id.startsWith(MINE + "UC")) return videos(card)
+        if (card.id == HISTORY) { val r = read(history()); return Collection(card, r.entries.map { (it as Song).track }, next = r.next?.let { MINE + it }) }
         if (byDevice) { val (t, n) = apiTracks(card.id.removePrefix(MINE), null); return Collection(card.copy(art = card.art ?: t.firstOrNull()?.art), t, next = n) }
         val d = ask("browse", _signed.value) { put("browseId", "VL" + card.id.removePrefix(MINE)) }
         val r = read(d); val tracks = r.entries.map { (it as Song).track }

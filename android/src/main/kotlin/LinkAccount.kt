@@ -35,11 +35,12 @@ class LinkActivity : ComponentActivity() {
     private val scope = MainScope()
     private val pick = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r -> val n = r.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME); if (r.resultCode == Activity.RESULT_OK && n != null) allow(n) else finish() }
     override fun onCreate(b: Bundle?) { super.onCreate(b)
-        if (b == null) try { pick.launch(AccountManager.newChooseAccountIntent(null, null, arrayOf(DeviceAccount.GOOGLE), null, null, null, null)) } catch (_: android.content.ActivityNotFoundException) { fail("This device has no window for choosing accounts") } }
+        if (b == null) choose() }
+    private fun choose() { try { pick.launch(AccountManager.newChooseAccountIntent(null, null, arrayOf(DeviceAccount.GOOGLE), null, null, null, null)) } catch (_: android.content.ActivityNotFoundException) { fail("This device has no window for choosing accounts") } }
     private fun allow(n: String) { AccountManager.get(this).getAuthToken(Account(n, DeviceAccount.GOOGLE), DeviceAccount.READ, null, this, { f ->
         try { if (f.result.getString(AccountManager.KEY_AUTHTOKEN) == null) fail("Google gave no permission") else check(n) } catch (_: OperationCanceledException) { finish() } catch (e: Exception) { fail(DeviceAccount.plain(e)) } }, null) }
     private fun check(n: String) { val d = YouTube.device as? DeviceAccount ?: return finish(); val before = d.name; d.set(n)
         scope.launch { try { YouTube.tryDevice(); (application as BbmApplication).bbm.say("Your YouTube playlists are here"); finish() } catch (e: CancellationException) { throw e } catch (e: Exception) { d.set(before); fail(e.message ?: "It didn't work") } } }
-    private fun fail(why: String) { if (isFinishing || isDestroyed) return; AlertDialog.Builder(this).setTitle("The account couldn't be used").setMessage(why).setPositiveButton("Close") { _, _ -> finish() }.setOnCancelListener { finish() }.show() }
+    private fun fail(why: String) { if (isFinishing || isDestroyed) return; AlertDialog.Builder(this).setTitle("The account couldn't be used").setMessage(why).setPositiveButton("Close") { _, _ -> finish() }.setOnCancelListener { finish() }.apply { if (why == YouTube.NO_CHANNEL) { setNeutralButton("Other account") { _, _ -> choose() }; setNegativeButton("Full sign-in") { _, _ -> startActivity(android.content.Intent(this@LinkActivity, SignInActivity::class.java)); finish() } } }.show() }
     override fun onDestroy() { scope.cancel(); super.onDestroy() }
 }
