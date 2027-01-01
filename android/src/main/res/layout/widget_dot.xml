@@ -1,0 +1,13 @@
+<!-- One cell: the cover and play. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" android:id="@android:id/background"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_back"
+    android:clipToOutline="true" tools:ignore="UnusedAttribute">
+    <ImageView android:id="@+id/w_art" android:cropToPadding="true" android:layout_width="match_parent" android:layout_height="match_parent" android:contentDescription="@null" android:scaleType="centerCrop" android:src="@drawable/ic_badge" />
+    <ImageView android:id="@+id/w_shade" android:layout_width="match_parent" android:layout_height="match_parent" android:contentDescription="@null" android:scaleType="fitXY" android:src="@drawable/widget_shade" />
+    <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:contentDescription="@null" android:src="@drawable/widget_edge" android:scaleType="fitXY" />
+    <ImageView android:id="@+id/w_gleam" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="top|left" android:contentDescription="@null" />
+    <ImageView android:id="@+id/w_gleam_end" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="bottom|right" android:contentDescription="@null" android:rotation="180" />
+    <FrameLayout android:layout_width="match_parent" android:layout_height="match_parent">
+        <ImageButton android:id="@+id/w_play" android:layout_width="wrap_content" android:layout_height="wrap_content" android:adjustViewBounds="true" android:maxWidth="58dp" android:maxHeight="58dp" android:layout_gravity="center" android:background="@drawable/widget_touch" android:contentDescription="Play" android:scaleType="fitCenter" android:src="@drawable/widget_play" />
+    </FrameLayout>
+</FrameLayout>

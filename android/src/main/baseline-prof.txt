@@ -1,0 +1,6 @@
+# Made ready by Android ahead of time, instead of piece by piece while the app is already being used.
+Lapp/bbmplay/**;
+HSPLapp/bbmplay/**;->**(**)**
+HSPLcoil3/**;->**(**)**
+HSPLandroidx/compose/**;->**(**)**
+HSPLkotlinx/coroutines/**;->**(**)**
