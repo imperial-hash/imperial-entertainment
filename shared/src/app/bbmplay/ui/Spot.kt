@@ -152,7 +152,7 @@ fun Spotlight(app: Bbm) { if (LocalForm.current == Form.Tv) { TvSearch(app); ret
                 v.v.top?.let { t -> item { TopHit(t) { if (t is Song) { app.nav.spot = false; app.player.playSong(t.track, "Search: $asked") } else app.open((t as Tile).card) } } }
                 items(l.size) { EntryRow(l[it], l, "Search: $asked", radio = music != null || tube, songs) }; if (next != null) item { Busy() }; if (l.isEmpty() && v.v.top == null) item { Sorry("Nothing found for “$asked”", Icons.Rounded.SearchOff, null) } } } }
         if (low) chips() } }
-    NearEnd(st, next) { val n = next; if (n != null && !busy) { busy = true; sc.launch { try { val r = withContext(Dispatchers.Default) { if (Audius.owns(n)) Audius.more(n) else if (tube && !pure) YouTube.searchMore(n) else YtMusic.searchMore(n) }; later += r.entries; next = r.next.takeIf { r.entries.isNotEmpty() } } catch (e: CancellationException) { throw e } catch (_: Exception) { next = null } finally { busy = false } } } } }
+    NearEnd(st, next) { val n = next; if (n != null && !busy) { busy = true; sc.launch { try { val r = withContext(Dispatchers.Default) { if (Audius.owns(n)) Audius.more(n) else if (tube && pure) YouTube.musicMore(n) else if (tube) YouTube.searchMore(n) else YtMusic.searchMore(n) }; later += r.entries; next = r.next.takeIf { r.entries.isNotEmpty() } } catch (e: CancellationException) { throw e } catch (_: Exception) { next = null } finally { busy = false } } } } }
 /** The kinds of answers a television offers: every one is a step for the remote. */
 private val Few = setOf("Everywhere", "YouTube", "Songs", "Artists", "Playlists", "Audius", "Radio", "My server")
 

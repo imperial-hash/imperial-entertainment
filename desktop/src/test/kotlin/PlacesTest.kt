@@ -16,4 +16,6 @@ class PlacesTest {
         val a = Audius.search("soca"); println("audius ${a.entries.size} next ${a.next}"); assertTrue(a.entries.isNotEmpty()); val b = Audius.more(a.next!!); assertNotEquals(a.entries[0].key, b.entries[0].key)
         runCatching { YouTube.music("soca music").entries.take(6).forEach { println("music: " + ((it as? Song)?.track?.let { t -> t.title + " | " + t.artist } ?: it)) } }.onFailure { println("music: $it") }
         runCatching { YouTube.home(null, "Trinidad and Tobago", null, true).let { f -> println("home: " + f.shelves.map { it.title + " " + it.entries.size } + f.chips.map { it.title }) } }.onFailure { println("home: $it") }; Unit }
+    @Test fun topics() = runBlocking { if (System.getenv("LIVE") == null) return@runBlocking; YtMusic.region = "TT"
+        for (t in listOf("Soca", "Dancehall", "R&B", "Steelpan", "Gospel")) runCatching { val f = YouTube.home(t, "Trinidad and Tobago", null, true); println("topic $t: " + f.shelves.map { it.title + " " + it.entries.size + " " + it.entries.take(2).map { e -> e.javaClass.simpleName } } + " next ${f.next?.take(12)}"); val m = YouTube.homeMore(f.next!!); println("  more ${m.shelves.map { it.entries.size }} ${m.next?.take(8)}") }.onFailure { println("topic $t: $it") } }
 }

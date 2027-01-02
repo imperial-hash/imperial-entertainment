@@ -195,7 +195,7 @@ private fun HomeFeed(regionKey: String) {
         }
         when (val s = home.state.value) {
             Load.Busy -> item { Ghosts() }; is Load.Failed -> item { Sorry(s.why) { home.again() } }
-            is Load.Done -> { val l = sifted(s.v.shelves + later); l.forEach { x -> if (x.flat) item { FlatShelf(x) } else item { PhoneShelf(x) } }; if (next != null) item { Busy() } }
+            is Load.Done -> { val l = sifted(s.v.shelves + later); if (l.isEmpty() && selected != null && !podcasts) item { Sorry("Nothing came back for ${selected.title}. Try again") { home.again() } }; l.forEach { x -> if (x.flat) item { FlatShelf(x) } else item { PhoneShelf(x) } }; if (next != null) item { Busy() } }
         }
     } else
     Rows(Modifier.fillMaxSize(), st, pads(), verticalArrangement = Arrangement.spacedBy(if (LocalLow.current) 14.dp else if (rail) 28.dp else 20.dp)) {
@@ -308,7 +308,7 @@ private fun HomeFeed(regionKey: String) {
         }
         when (val s = home.state.value) {
             Load.Busy -> item { Ghosts() }; is Load.Failed -> item { Sorry(s.why) { home.again() } }
-            is Load.Done -> { val l = sifted(s.v.shelves + later); l.forEach { x -> if (x.flat) item { FlatShelf(x) } else item { ShelfView(x) } }; if (next != null) item { Busy() } }
+            is Load.Done -> { val l = sifted(s.v.shelves + later); if (l.isEmpty() && selected != null && !podcasts) item { Sorry("Nothing came back for ${selected.title}. Try again") { home.again() } }; l.forEach { x -> if (x.flat) item { FlatShelf(x) } else item { ShelfView(x) } }; if (next != null) item { Busy() } }
         }
     }
     }

@@ -112,8 +112,18 @@ object YouTube {
     @Volatile private var carnival = false
     private val tunes get() = if (carnival) listOf("Soca", "Chutney", "Dancehall", "Calypso", "Reggae", "Steelpan", "Hip-hop", "R&B", "Afrobeats", "Bollywood", "Gospel", "Pop") else listOf("Pop", "Hip-hop", "R&B", "Dancehall", "Afrobeats", "Reggae", "Soca", "Rock", "Electronic", "Latin", "Gospel", "Country")
     private val tuneChips get() = tunes.map { Mood(it, 0L, MINE, it) }
-    /** Videos that YouTube itself counts as music. */
-    suspend fun music(text: String): Results = YtMusic.search(text, SearchKind.Videos)
+    /** What YouTube Music says to a search. It isn't offered in every country, Trinidad among them, and may have nothing to say there. */
+    internal var catalogue: suspend (String) -> Results = { YtMusic.search(it, SearchKind.Videos) }
+    /** Only music, from regular YouTube, which answers everywhere. What YouTube Music knows too is music for certain, the rest is told by its name. Each of the two is enough alone. */
+    suspend fun music(text: String): Results = coroutineScope {
+        val known = async { runCatching { kotlinx.coroutines.withTimeoutOrNull(6_000) { catalogue(text) } }.getOrNull() }
+        val r = try { search(text) } catch (e: CancellationException) { throw e } catch (e: Exception) { return@coroutineScope known.await()?.takeIf { it.entries.isNotEmpty() }?.let { k -> k.copy(next = k.next?.let { "m:$it" }) } ?: throw e }
+        val k = known.await(); val sure = k?.entries.orEmpty().filterIsInstance<Song>(); val ids = sure.mapTo(HashSet()) { it.track.id }
+        val own = r.entries.filter { it is Song && (it.track.id in ids || musical(it.track)) }; val all = (own + sure).distinctBy { it.key }
+        Results(null, all.ifEmpty { r.entries }, r.next?.let { "r:$it" } ?: k?.next?.let { "m:$it" }) }
+    suspend fun musicMore(token: String): Results { val at = token.drop(2)
+        if (token.startsWith("m:")) return YtMusic.searchMore(at).let { it.copy(next = it.next?.let { n -> "m:$n" }) }
+        val r = searchMore(at); return Results(null, r.entries.filter { it is Song && musical(it.track) }.ifEmpty { r.entries }, r.next?.let { "r:$it" }) }
     private val musical = Regex("\\b(official|lyrics?|audio|music|song|remix|mix|riddim|ft|feat|soca|chutney|dancehall|reggae|calypso|album|live at|cover|karaoke|visuali[sz]er|instrumental|playlist|dj)\\b", RegexOption.IGNORE_CASE)
     /** The account's history doesn't say what is music, so it is told from the names. */
     internal fun musical(t: Track) = t.artists.any { it.name.endsWith(" - Topic") || it.name.contains("vevo", true) || musical.containsMatchIn(it.name) } || musical.containsMatchIn(t.title) || t.seconds in 90..480 && Regex("\\S \\p{Pd} \\S").containsMatchIn(t.title)
@@ -127,7 +137,7 @@ object YouTube {
 
     /** [topic] is one of the [chips]. The page is sorted into rows by subject; signed in, it begins with the account's own recommendations, whose whole list stands behind its own chip. */
     suspend fun home(topic: String?, place: String, seed: Track?, music: Boolean = false): Feed { carnival = place.startsWith("Trinidad")
-        if (music && topic != null) { val r = music("$topic music"); return Feed(listOf(Shelf(topic, r.entries, flat = true)), r.next?.let { "m:$it" }, tuneChips) }
+        if (music && topic != null) { val r = music("$topic music"); return Feed(listOf(Shelf(topic, r.entries, flat = true)), r.next, tuneChips) }
         if (topic == OWN && _signed.value) { val r = recommended(); return Feed(listOf(Shelf("Recommended", r.entries, strap = "FROM YOUR YOUTUBE ACCOUNT", flat = true)), r.next?.let { "b:$it" }, chips) }
         if (topic != null) { val r = search(query(topic, place)); return Feed(listOf(Shelf(topic, r.entries, flat = true)), r.next?.let { "s:$it" }, chips) }
         var why: Exception? = null
@@ -140,7 +150,8 @@ object YouTube {
         return Feed(shelves, null, if (music) tuneChips else chips)
     }
     suspend fun homeMore(token: String): Feed {
-        val r = if (token.startsWith("m:")) YtMusic.searchMore(token.drop(2)) else if (token.startsWith("s:")) searchMore(token.drop(2)) else read(ask("browse", true) { put("continuation", token.drop(2)) })
+        if (token.startsWith("m:") || token.startsWith("r:")) { val r = musicMore(token); return Feed(listOf(Shelf("", r.entries, flat = true)).filter { r.entries.isNotEmpty() }, r.next) }
+        val r = if (token.startsWith("s:")) searchMore(token.drop(2)) else read(ask("browse", true) { put("continuation", token.drop(2)) })
         return Feed(listOf(Shelf("", r.entries, flat = true)).filter { r.entries.isNotEmpty() }, r.next?.let { token.take(2) + it })
     }
     /** What YouTube would play next. */
