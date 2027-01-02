@@ -45,6 +45,8 @@ data class Settings(
     val dns: DnsMode = DnsMode.System,
     /** Home and search begin with regular YouTube instead of YouTube Music. */
     val tube: Boolean = true,
+    /** Leaves out news, sports, comedy and the like: only music is shown. */
+    val musicOnly: Boolean = true,
     /** Liked songs are downloaded by themselves; the screen stays on while words run; lyrics also in another language, and in which (empty: the device's); a server of one's own for the listening diary. */
     val keepLiked: Boolean = false, val lyricsAwake: Boolean = true, val translate: Boolean = false, val translateTo: String = "", val translateOnly: Boolean = false, val listenHost: String = "",
     /** In a large window: the song and what comes next in a column of their own, and the sidebar drawn together to its icons. */

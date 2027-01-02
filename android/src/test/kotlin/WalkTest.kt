@@ -38,9 +38,11 @@ class WalkTest {
     // The simulator can't blur, and must meet its native side on this thread first; a TV has no touch.
     init { Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocateDirect(16)); androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(!Device.tv) }
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    /** Without native drawing there are no pictures to look at; the keys work all the same. */
+    private val legacy = System.getProperty("robolectric.graphicsMode") == "LEGACY"
     private val app get() = (rule.activity.application as BbmApplication).bbm
     private fun pass(ms: Long) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.autoAdvance = false; rule.mainClock.advanceTimeBy(ms); Thread.sleep(60) }
-    private fun snap(n: String) { val v = rule.activity.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(android.graphics.Canvas(b)); File(System.getProperty("java.io.tmpdir"), "bbm-android-$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } }
+    private fun snap(n: String) { if (legacy) return; val v = rule.activity.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(android.graphics.Canvas(b)); File(System.getProperty("java.io.tmpdir"), "bbm-android-$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } }
     private fun key(k: Int, n: Int = 1) = repeat(n) { rule.runOnUiThread { rule.activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, k)); rule.activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, k)) }; pass(400) }
     private fun focused() = rule.onAllNodes(isFocused()).fetchSemanticsNodes().lastOrNull()?.config?.let { c -> (c.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription)?.firstOrNull() ?: c.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.firstOrNull()?.text) }
 
@@ -98,9 +100,12 @@ class WalkTest {
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; pass(900); assertFalse(app.nav.open); assertTrue(app.nav.current.page is Page.OwnList); assertEquals(0f, app.nav.peel, 0.01f)
         rule.runOnUiThread { app.nav.go(Page.Home) }; pass(600); val r = app.nav.rise; rule.runOnUiThread { app.nav.go(Page.Home) }; pass(600); assertEquals(r + 1, app.nav.rise) }
     @Test @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi-keyshidden-dpad") fun aRemoteIsEnough() {
-        Assume.assumeTrue(app.platform.form == Form.Tv);  pass(2500); println("first: ${focused()}"); snap("tv")
+        Assume.assumeTrue(app.platform.form == Form.Tv); app.library.settings { it.copy(welcomed = true, updates = false, tube = false) }; pass(300)
+        // Without a network there is nothing on Home to stand on: something is put there.
+        hold("home:${app.platform.country}:${app.platform.language}:music:null", Feed(listOf(Shelf("New", (1..9).map { Tile(Card(Kind.Album, "album$it", "Album $it", "Album")) }))))
+        rule.runOnUiThread { app.nav.go(Page.Mine) }; pass(900); rule.runOnUiThread { app.nav.back() }; pass(2500); println("first: ${focused()}"); snap("tv")
         // The light behind the page reaches over the whole picture: no edge where a layer would end.
-        rule.runOnUiThread { val v = rule.activity.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(android.graphics.Canvas(b))
+        if (!legacy) rule.runOnUiThread { val v = rule.activity.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(android.graphics.Canvas(b))
             fun sum(x: Int, y: Int) = b.getPixel(x, y).let { android.graphics.Color.red(it) + android.graphics.Color.green(it) + android.graphics.Color.blue(it) }
             val x = 3; for (y in 8 until v.height - 8) assertTrue("an edge at $y", kotlin.math.abs(sum(x, y) - sum(x, y + 4)) < 14) }
         // The simulator has no real services to connect to.
@@ -109,7 +114,7 @@ class WalkTest {
         assertFalse("starts on the page, not on the rail: ${on()}", app.nav.railed)
         // Left leads to the rail and onto the page one is on; Right leads back.
         key(KeyEvent.KEYCODE_DPAD_LEFT, 2); println("rail: ${on()}"); assertTrue(app.nav.railed); assertEquals("Home", on()); snap("tv-rail"); key(KeyEvent.KEYCODE_DPAD_RIGHT); println("back: ${on()}"); assertFalse(app.nav.railed); assertTrue(on().isNotEmpty())
-        var searched = false; for (n in 0..6) { key(KeyEvent.KEYCODE_DPAD_LEFT, 2); val from = on(); key(if (n == 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN); println("$from, on to ${on()}"); assertNotEquals(from, on()); key(KeyEvent.KEYCODE_DPAD_CENTER); pass(1500); if (app.nav.spot) { board(::on); searched = true }; println("  opened ${app.nav.current.page}, on ${on()}"); assertFalse("the page takes the remote: ${on()}", app.nav.railed); assertTrue(on().isNotEmpty()) }
+        var searched = false; for (n in 0..3) { key(KeyEvent.KEYCODE_DPAD_LEFT, 2); val from = on(); key(if (n == 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN); println("$from, on to ${on()}"); assertNotEquals(from, on()); key(KeyEvent.KEYCODE_DPAD_CENTER); pass(1500); if (app.nav.spot) { board(::on); searched = true }; println("  opened ${app.nav.current.page}, on ${on()}"); assertFalse("the page takes the remote: ${on()}", app.nav.railed); assertTrue(on().isNotEmpty()) }
         assertTrue("the rail leads to the search", searched)
         // Back: first to the rail, then home, then out.
         var n = 0; while (app.nav.canBack && n++ < 6) { key(KeyEvent.KEYCODE_BACK); pass(700); println("back to ${app.nav.current.page}, on ${on()}") }; assertTrue("$n", n <= 4); assertEquals(Page.Home, app.nav.current.page)
@@ -131,6 +136,16 @@ class WalkTest {
         rule.runOnUiThread { app.nav.show() }; pass(1500); assertTrue(on() in listOf("Pause", "Play")); key(KeyEvent.KEYCODE_DPAD_DOWN); var n2 = 0; while (on() != "Up next" && n2++ < 6) key(KeyEvent.KEYCODE_DPAD_RIGHT); assertEquals("Up next", on()); key(KeyEvent.KEYCODE_DPAD_CENTER); pass(1500); assertEquals("queue", app.nav.side); println("queue: ${on()}"); assertTrue("on the song that plays: ${on()}", on().contains("Song")); snap("tv-queue"); key(KeyEvent.KEYCODE_DPAD_DOWN, 2); key(KeyEvent.KEYCODE_DPAD_UP); assertTrue(on().contains("Song"))
         back(); assertTrue(app.nav.open); assertEquals("cover", app.nav.side); val hand = on(); assertTrue("something in hand", hand.isNotEmpty()); key(KeyEvent.KEYCODE_DPAD_UP); println("up: ${on()}"); assertNotEquals("the remote works again", hand, on()); key(KeyEvent.KEYCODE_DPAD_CENTER); assertTrue(app.nav.open); back(); assertFalse(app.nav.open); assertTrue(app.nav.inBar); assertTrue(on() in listOf("Pause", "Play"))
     }
+    /** The side menu is short, and what left it is in the settings: each tool opens with OK, and Back leads to the very tool. */
+    @Test @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi-keyshidden-dpad") fun theToolsInTheSettings() { Assume.assumeTrue(app.platform.form == Form.Tv); app.library.settings { it.copy(glass = false, navigationGlass = false, welcomed = true, updates = false) }; pass(2000); fun on() = focused().orEmpty()
+        key(KeyEvent.KEYCODE_DPAD_LEFT, 2); assertTrue(app.nav.railed); val menu = mutableListOf(on()); repeat(3) { key(KeyEvent.KEYCODE_DPAD_DOWN); menu += on() }; println("menu: $menu"); assertEquals(listOf("Home", "Radio", "Library", "Settings"), menu)
+        key(KeyEvent.KEYCODE_DPAD_CENTER); pass(1500); assertEquals(Page.SettingsPage, app.nav.current.page); assertEquals("Downloads", on())
+        for ((name, page) in listOf("Downloads" to Page.Mine2("downloads"), "Speed, timer and sound" to null, "Sound studio" to Page.Studio, "Explore" to Page.Explore, "My listening" to Page.Rotation)) { assertEquals(name, on()); key(KeyEvent.KEYCODE_DPAD_CENTER); pass(1500)
+            if (page == null) assertTrue(app.nav.menu) else assertEquals(page, app.nav.current.page); println("$name opens, on ${on()}"); assertTrue("something in hand on $name", on().isNotEmpty())
+            var n = 0; while ((app.nav.menu || app.nav.current.page != Page.SettingsPage) && n++ < 4) { key(KeyEvent.KEYCODE_BACK); pass(1500) }; println("  back after $n on ${on()}"); if (app.nav.railed) key(KeyEvent.KEYCODE_DPAD_RIGHT); assertEquals(Page.SettingsPage, app.nav.current.page); assertEquals("back on the tool", name, on()); key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        println("below: ${on()}"); assertEquals("Appearance", on()); key(KeyEvent.KEYCODE_DPAD_RIGHT); println("into: ${on()}"); assertNotEquals("Appearance", on()); key(KeyEvent.KEYCODE_DPAD_LEFT); assertEquals("Appearance", on())
+        // The radio: the stations are two presses away.
+        rule.runOnUiThread { app.nav.go(Page.RadioPage) }; pass(1500); println("radio: ${on()}"); key(KeyEvent.KEYCODE_DPAD_DOWN); println("radio down: ${on()}"); assertTrue(on().isNotEmpty()) }
     /** The song at the foot of a television: whatever way one comes, the remote is on Pause; Up, Back and OK each lead to one place, and never round in a circle. */
     /** The channel keys of the remote change the song, on a page and in the player; in the studio they are left to its points. */
     @Test @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi-keyshidden-dpad") fun theChannelKeys() { Assume.assumeTrue(app.platform.form == Form.Tv); app.library.settings { it.copy(glass = false, navigationGlass = false, welcomed = true, updates = false) }; pass(2000)
@@ -142,9 +157,9 @@ class WalkTest {
     @Test @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi-keyshidden-dpad") fun homeRowByRow() {
         Assume.assumeTrue(app.platform.form == Form.Tv)
         org.robolectric.Shadows.shadowOf(rule.activity.application).declareComponentUnbindable(android.content.ComponentName(rule.activity, PlayService::class.java)); fun on() = focused().orEmpty()
-        app.library.settings { it.copy(glass = false, navigationGlass = false, welcomed = true, updates = false) }; pass(1500)
+        app.library.settings { it.copy(glass = false, navigationGlass = false, welcomed = true, updates = false, tube = false) }; pass(1500)
         val market = "${app.platform.country}:${app.platform.language}"; val albums = (1..9).map { Tile(Card(Kind.Album, "album$it", "Album $it", "Album • Singer", "file:///none$it.png")) }
-        hold("home:$market:null", Feed(listOf(Shelf("New", albums), Shelf("Lists", (1..6).map { Tile(Card(Kind.Playlist, "list$it", "List $it", "Playlist")) })))); hold("charts:$market", Feed(emptyList()))
+        hold("home:$market:music:null", Feed(listOf(Shelf("New", albums), Shelf("Lists", (1..6).map { Tile(Card(Kind.Playlist, "list$it", "List $it", "Playlist")) })))); hold("charts:$market", Feed(emptyList()))
         // Coming back shows what is there; going Home anew would ask the network.
         rule.runOnUiThread { app.nav.go(Page.Explore) }; pass(1500); rule.runOnUiThread { app.nav.back() }; pass(2500); assertEquals(Page.Home, app.nav.current.page)
         rule.runOnUiThread { app.player.play((1..5).map { Track("id$it", "Song $it", listOf(Ref("Singer")), seconds = 200) }, 1) }; pass(1500); println("home: ${on()}"); snap("tv-home")
@@ -287,7 +302,7 @@ class WalkTest {
     /** The settings of a television: the list shows what the remote is on, Right and OK lead in, Left and Back lead out to the same line, and the search leads to a single setting. */
     @Test @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi-keyshidden-dpad") fun theSettingsWithARemote() { Assume.assumeTrue(app.platform.form == Form.Tv); app.library.settings { it.copy(glass = false, navigationGlass = false, welcomed = true) }; pass(1500); val nav = app.nav
         fun on() = focused().orEmpty()
-        rule.runOnUiThread { nav.go(Page.SettingsPage) }; pass(2500); assertEquals("Appearance", on()); key(KeyEvent.KEYCODE_DPAD_DOWN, 3); pass(900); assertEquals("Sound", on()); assertEquals("Sound", nav.part); snap("tv-settings-sound")
+        rule.runOnUiThread { nav.go(Page.SettingsPage) }; pass(2500); assertEquals("Downloads", on()); key(KeyEvent.KEYCODE_DPAD_DOWN, 5); pass(600); assertEquals("Appearance", on()); key(KeyEvent.KEYCODE_DPAD_DOWN, 3); pass(900); assertEquals("Sound", on()); assertEquals("Sound", nav.part); snap("tv-settings-sound")
         key(KeyEvent.KEYCODE_DPAD_RIGHT); println("in: ${on()}"); assertNotEquals("Sound", on()); assertFalse(nav.railed); key(KeyEvent.KEYCODE_DPAD_DOWN, 2); println("further: ${on()}"); snap("tv-settings-in"); key(KeyEvent.KEYCODE_BACK); pass(600); assertEquals("Sound", on())
         key(KeyEvent.KEYCODE_DPAD_CENTER); pass(600); println("OK: ${on()}"); assertNotEquals("Sound", on()); key(KeyEvent.KEYCODE_DPAD_LEFT); println("left: ${on()}"); assertEquals("Sound", on())
         // Every category is reached, and the one that was open is there again after the rail.

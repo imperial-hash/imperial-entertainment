@@ -46,7 +46,7 @@ class SettingsTest {
         hit(Key.DirectionRight); println("in: ${on()}"); val inside = on(); assertNotEquals("Sound", inside); hit(Key.DirectionLeft); println("out: ${on()}"); assertEquals("Sound", on()); hit(Key.DirectionRight); hit(Key.DirectionDown, 3); shot("inside"); assertNotEquals("Sound", on()); hit(Key.DirectionLeft); assertEquals("Sound", on()) }
 
     /** The keys of a remote are tried on Android, in WalkTest. */
-    @Test fun tv() = on(Form.Tv, 960, 540, 2f) { run(60); shot("list"); assertEquals("Appearance", on()); app.nav.part = "Sound"; run(30); shot("sound"); type("history"); run(20); shot("search"); assertTrue(find("Clear listening history").isNotEmpty()) }
+    @Test fun tv() = on(Form.Tv, 960, 540, 2f) { run(60); shot("list"); assertEquals("the tools come first", "Downloads", on()); app.nav.part = "Sound"; run(30); shot("sound"); type("history"); run(20); shot("search"); assertTrue(find("Clear listening history").isNotEmpty()) }
 
     @Test fun phone() = on(Form.Phone, 412, 915, 2f) { shot("list")
         press(find("Search settings").first().center); type("dark"); run(10); shot("search"); press(find("Theme").first().center); run(60); assertEquals("Look", app.nav.part); shot("look")

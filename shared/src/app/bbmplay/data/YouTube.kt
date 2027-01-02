@@ -108,6 +108,15 @@ object YouTube {
     // ---- home
     private val topics = listOf("News", "Music", "Podcasts", "Comedy", "Sports", "Documentaries", "Gaming", "Cooking")
     private const val OWN = "For you"
+    /** What is heard most at home comes first. */
+    @Volatile private var carnival = false
+    private val tunes get() = if (carnival) listOf("Soca", "Chutney", "Dancehall", "Calypso", "Reggae", "Steelpan", "Hip-hop", "R&B", "Afrobeats", "Bollywood", "Gospel", "Pop") else listOf("Pop", "Hip-hop", "R&B", "Dancehall", "Afrobeats", "Reggae", "Soca", "Rock", "Electronic", "Latin", "Gospel", "Country")
+    private val tuneChips get() = tunes.map { Mood(it, 0L, MINE, it) }
+    /** Videos that YouTube itself counts as music. */
+    suspend fun music(text: String): Results = YtMusic.search(text, SearchKind.Videos)
+    private val musical = Regex("\\b(official|lyrics?|audio|music|song|remix|mix|riddim|ft|feat|soca|chutney|dancehall|reggae|calypso|album|live at|cover|karaoke|visuali[sz]er|instrumental|playlist|dj)\\b", RegexOption.IGNORE_CASE)
+    /** The account's history doesn't say what is music, so it is told from the names. */
+    internal fun musical(t: Track) = t.artists.any { it.name.endsWith(" - Topic") || it.name.contains("vevo", true) || musical.containsMatchIn(it.name) } || musical.containsMatchIn(t.title) || t.seconds in 90..480 && Regex("\\S \\p{Pd} \\S").containsMatchIn(t.title)
     val chips: List<Mood> get() = ((if (_signed.value) listOf(OWN) else emptyList()) + topics).map { Mood(it, 0L, MINE, it) }
     /** What the account played last, on any of its devices. */
     private const val HISTORY = "yt:HISTORY"
@@ -117,20 +126,21 @@ object YouTube {
     private fun query(topic: String, place: String) = if (topic == "News" && place.isNotEmpty()) "$place news" else topic.lowercase()
 
     /** [topic] is one of the [chips]. The page is sorted into rows by subject; signed in, it begins with the account's own recommendations, whose whole list stands behind its own chip. */
-    suspend fun home(topic: String?, place: String, seed: Track?): Feed {
+    suspend fun home(topic: String?, place: String, seed: Track?, music: Boolean = false): Feed { carnival = place.startsWith("Trinidad")
+        if (music && topic != null) { val r = music("$topic music"); return Feed(listOf(Shelf(topic, r.entries, flat = true)), r.next?.let { "m:$it" }, tuneChips) }
         if (topic == OWN && _signed.value) { val r = recommended(); return Feed(listOf(Shelf("Recommended", r.entries, strap = "FROM YOUR YOUTUBE ACCOUNT", flat = true)), r.next?.let { "b:$it" }, chips) }
         if (topic != null) { val r = search(query(topic, place)); return Feed(listOf(Shelf(topic, r.entries, flat = true)), r.next?.let { "s:$it" }, chips) }
         var why: Exception? = null
         suspend fun part(title: String, read: suspend () -> List<Entry>): Shelf? = try { Shelf(title, read().take(20)).takeIf { it.entries.isNotEmpty() } } catch (e: CancellationException) { throw e } catch (e: Exception) { why = e; null }
         val shelves = coroutineScope {
-            ((if (_signed.value) listOf(async { part("Recently played on YouTube") { read(history()).entries } }, async { part("Recommended for you") { recommended().entries } }) else emptyList()) + (if (_signed.value || byDevice) listOf(async { part("Your liked videos") { liked() } }) else emptyList()) + listOfNotNull(seed?.let { s -> async { part("Because you played ${s.title}") { related(s.id).tracks.map { Song(it) } } } }) +
-                topics.take(5).map { t -> async { part(if (t == "News" && place.isNotEmpty()) "$place news" else t) { search(query(t, place)).entries } } }).awaitAll().filterNotNull()
+            ((if (_signed.value) listOf(async { part("Recently played on YouTube") { read(history()).entries.let { l -> if (music) l.filter { it is Song && musical(it.track) } else l } } }, if (music) null else async { part("Recommended for you") { recommended().entries } }).filterNotNull() else emptyList()) + (if (_signed.value || byDevice) listOf(async { part("Your liked videos") { liked() } }) else emptyList()) + listOfNotNull(seed?.let { s -> async { part("Because you played ${s.title}") { related(s.id).tracks.map { Song(it) } } } }) +
+                (if (music) tunes.take(6).map { t -> async { part(t) { music("$t music").entries.filterIsInstance<Song>() } } } else topics.take(5).map { t -> async { part(if (t == "News" && place.isNotEmpty()) "$place news" else t) { search(query(t, place)).entries } } })).awaitAll().filterNotNull()
         }
         if (shelves.isEmpty()) throw why ?: IOException("YouTube sent nothing")
-        return Feed(shelves, null, chips)
+        return Feed(shelves, null, if (music) tuneChips else chips)
     }
     suspend fun homeMore(token: String): Feed {
-        val r = if (token.startsWith("s:")) searchMore(token.drop(2)) else read(ask("browse", true) { put("continuation", token.drop(2)) })
+        val r = if (token.startsWith("m:")) YtMusic.searchMore(token.drop(2)) else if (token.startsWith("s:")) searchMore(token.drop(2)) else read(ask("browse", true) { put("continuation", token.drop(2)) })
         return Feed(listOf(Shelf("", r.entries, flat = true)).filter { r.entries.isNotEmpty() }, r.next?.let { token.take(2) + it })
     }
     /** What YouTube would play next. */

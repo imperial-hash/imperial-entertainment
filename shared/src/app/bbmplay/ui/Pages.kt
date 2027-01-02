@@ -99,7 +99,7 @@ fun HomePage() {
 private fun HomeFeed(regionKey: String) {
     val menu = LocalMenu.current; val app = LocalApp.current; val d by app.library.data.collectAsState(); val hist by app.library.history.collectAsState(); val form = LocalForm.current; val st = rememberLazyListState(); val sc = rememberCoroutineScope()
     var refresh by rememberSaveable(regionKey) { mutableLongStateOf(0L) }
-    val tube = d.settings.tube; val signed by YouTube.signed.collectAsState(); val mode = regionKey + if (tube) ":yt:$signed" else ""
+    val tube = d.settings.tube; val signed by YouTube.signed.collectAsState(); val music = d.settings.musicOnly; val mode = regionKey + (if (tube) ":yt:$signed" else "") + if (music) ":music" else ""
     val market = if (refresh == 0L) mode else mode + ":" + refresh
     fun reloadHome() { refresh = System.nanoTime() }
     var seenRise by rememberSaveable { mutableIntStateOf(app.nav.rise) }
@@ -107,7 +107,7 @@ private fun HomeFeed(regionKey: String) {
 
     var mood by remember(app.nav.rise) { mutableStateOf<Mood?>(null) }
     val selected = mood; val podcasts = !tube && selected?.title?.startsWith("Podcast", ignoreCase = true) == true
-    val home = load("home:$market:${selected?.params}") { if (tube) YouTube.home(selected?.params, java.util.Locale("", app.platform.country).getDisplayCountry(java.util.Locale.ENGLISH).replace(" & ", " and "), d.recent.firstOrNull { it.source == Source.YouTube }) else YtMusic.home(selected?.params) }; val chips = remember(mode) { mutableStateListOf<Mood>() }
+    val home = load("home:$market:${selected?.params}") { if (tube) YouTube.home(selected?.params, java.util.Locale("", app.platform.country).getDisplayCountry(java.util.Locale.ENGLISH).replace(" & ", " and "), d.recent.firstOrNull { it.source == Source.YouTube }, music) else YtMusic.home(selected?.params).let { f -> if (music) f.copy(chips = f.chips.filter { !it.title.startsWith("Podcast", true) }) else f } }; val chips = remember(mode) { mutableStateListOf<Mood>() }
     val later = remember(home.state, home.state.value) { mutableStateListOf<Shelf>() }; var next by remember(home.state, home.state.value) { mutableStateOf((home.state.value as? Load.Done)?.v?.next) }; var busy by remember(home.state) { mutableStateOf(false) }
     (home.state.value as? Load.Done)?.v?.chips?.let { c -> LaunchedEffect(c) { if (chips.isEmpty() || mood == null && c.isNotEmpty() && chips.toList() != c) { chips.clear(); chips += c } } }
     val lately = look(45, hist.size); val repeat = remember(lately) { lately.songs.filter { it.plays > 1 && it.id?.length == 11 }.take(12).map { x -> Track(x.id!!, x.name, listOf(Ref(x.sub)), art = x.art) } }
@@ -127,7 +127,7 @@ private fun HomeFeed(regionKey: String) {
         if (!d.settings.welcomed) app.library.settings { it.copy(welcomed = true) }
         sc.launch { st.scrollToItem(0) }
     }
-    fun sifted(l: List<Shelf>): List<Shelf> = if (tube) l else Tongues.chosen(d.settings).let { c -> if (c.isEmpty()) l else l.map { Tongues.sift(it, d, c) }.filter { it.entries.isNotEmpty() } }
+    fun sifted(all: List<Shelf>): List<Shelf> = (if (music) all.map { s -> s.copy(entries = s.entries.filter { (it as? Tile)?.card?.kind != Kind.Podcast }) }.filter { it.entries.isNotEmpty() } else all).let { l -> if (tube) l else Tongues.chosen(d.settings).let { c -> if (c.isEmpty()) l else l.map { Tongues.sift(it, d, c) }.filter { it.entries.isNotEmpty() } } }
     val playingNow = app.player.queue.collectAsState().value.current != null
     val rail = LocalLibraryRail.current; val tv = form == Form.Tv
     val stage = !tube && (rail || tv) && !choosing && selected == null
@@ -205,7 +205,7 @@ private fun HomeFeed(regionKey: String) {
             val hello = @Composable { m: Modifier -> Row(m, verticalAlignment = Alignment.CenterVertically) { AnimatedContent(day, Modifier.weight(1f, false), transitionSpec = { (fadeIn(tween(400)) + slideInVertically { it / 3 }) togetherWith fadeOut(tween(200)) }, label = "day") { T(it.words, if (LocalLow.current) Type.title.copy(fontSize = 24.sp) else Type.title) }; Spacer(Modifier.width(12.dp)); Smiley(if (LocalLow.current) 48.dp else 62.dp, day = day) } }
             Column(Modifier.fillMaxWidth().padding(horizontal = side())) { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { if (tall) { Crest(tall = 48.dp); Spacer(Modifier.weight(1f)) } else hello(Modifier.weight(1f)); if (crest) Crest(tall = if (LocalLow.current) 40.dp else 46.dp)
                 
-                Stands { HomeUpdates(); NumbersB(); if (form != Form.Desk || !rail) GearB() } }; if (tall) hello(Modifier.padding(top = 14.dp)) } }
+                if (form != Form.Tv) Stands { HomeUpdates(); NumbersB(); if (form != Form.Desk || !rail) GearB() } }; if (tall) hello(Modifier.padding(top = 14.dp)) } }
         if (choosing) item("artist-picker") {
             val shelves = (home.state.value as? Load.Done)?.v?.shelves.orEmpty()
             val options = remember(shelves, lately) {
@@ -228,7 +228,7 @@ private fun HomeFeed(regionKey: String) {
             }
         }
         // In a window these stand in the sidebar.
-        if (!rail) item("quick-access") { QuickGrid(d) }
+        if (!rail && !tv) item("quick-access") { QuickGrid(d) }
         if (!choosing && !tube && selected == null) {
             item("preferences") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = side()), verticalAlignment = Alignment.CenterVertically) {

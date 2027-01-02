@@ -177,6 +177,7 @@ private fun SettingsContent() { val app = LocalApp.current; val d by app.library
             if (part == "Music") {
                 item { val menu = LocalMenu.current; val on by YouTube.signed.collectAsState(); Group("YouTube") {
                     Toggle("Regular YouTube first", "On Home and in search, with sound only. Off brings back YouTube Music", s.tube) { set { it.copy(tube = !it.tube) } }
+                    Toggle("Music only", "Leaves out news, sports, comedy and podcasts on Home and in search", s.musicOnly) { set { it.copy(musicOnly = !it.musicOnly) } }
                     val linked by YouTube.linked.collectAsState()
                     if (app.platform.signsIn) Go("Account on this phone", linked ?: "Pick one for your playlists. No password", Icons.Rounded.Person) { if (linked == null) app.platform.linkAccount() else menu(Menu.Quick(linked!!, "Used for your playlists and liked videos", acts = listOf(QuickAct(Icons.Rounded.Refresh, "Choose another account") { app.platform.linkAccount() }, QuickAct(Icons.Rounded.DeleteOutline, "Stop using it") { app.platform.unlinkAccount(); app.say("The account is no longer used") }))) }
                     if (app.platform.signsIn) Go("Full YouTube sign-in", if (on) "Signed in. Touch to sign out" else "Recently played, liked videos, saved playlists and recommendations", Icons.Rounded.Person) { if (!on) app.platform.signIn() else menu(Menu.Quick("Sign out of YouTube?", "Your playlists stay on YouTube", acts = listOf(QuickAct(Icons.Rounded.Close, "Stay signed in") { }, QuickAct(Icons.Rounded.DeleteOutline, "Sign out") { app.platform.signOut(); app.say("Signed out") }))) } } }
@@ -305,9 +306,14 @@ private fun SettingsContent() { val app = LocalApp.current; val d by app.library
     fun enter() = runCatching { (if (tv) into else sections.getValue(here!!)).requestFocus() }
     val spot = LocalSpot.current
     /** One line of the list: a category, or something the search found. */
-    @Composable fun Line(icon: ImageVector, name: String, about: String?, now: String, chosen: Boolean, end: Boolean, reached: (() -> Unit)?, pick: () -> Unit) {
+    // The tool that led to another page: Back comes to it again.
+    val keptLine = LocalKept.current; val fresh = remember { keptLine == null || keptLine.intValue == 0 }; var tool by rememberSaveable { mutableStateOf("") }
+    @Composable fun Line(icon: ImageVector, name: String, about: String?, now: String, chosen: Boolean, end: Boolean, reached: (() -> Unit)?, lead: Boolean = false, pick: () -> Unit) {
         val shape = RoundedCornerShape(if (both) 16.dp else 20.dp); val handle = remember { FocusRequester() }
+        if (lead) DisposableEffect(Unit) { if (spot != null && spot.value == null && (keptLine == null || keptLine.intValue == 0)) spot.value = handle; onDispose { } }
         if (chosen) DisposableEffect(Unit) { chosenRow.value = handle; if (tv && spot != null && spot.value == null) spot.value = handle; onDispose { if (chosenRow.value === handle) chosenRow.value = null } }
+        // As the other page goes, the system hands the remote to the first thing here; it is taken from there to the tool.
+        if (lead && tv) LaunchedEffect(Unit) { if (tool == name || tool.isEmpty() && fresh) { delay(160); runCatching { handle.requestFocus() }; tool = "" } }
         DisposableEffect(Unit) { onDispose { if (last.value === handle) last.value = null } }
         var on by remember { mutableStateOf(false) }
         // A remote and the arrow keys show a category as soon as they are on it; those who only pass by open nothing.
@@ -371,6 +377,11 @@ private fun SettingsContent() { val app = LocalApp.current; val d by app.library
             SearchSettings(Modifier.padding(bottom = 8.dp))
             if (asked) Results() else {
                 if (app.updates.found != null) UpdateRow(Modifier.padding(bottom = 8.dp), slim = true)
+                // What needs no button of its own on a television's pages.
+                if (tv) Panel("Tools") { val tools = listOf<Triple<ImageVector, String, () -> Unit>>(
+                    Triple(Icons.Rounded.Download, "Downloads") { app.nav.go(Page.Mine2("downloads")) }, Triple(Icons.AutoMirrored.Rounded.VolumeUp, "Speed, timer and sound") { menu(Menu.Controls) },
+                    Triple(Icons.Rounded.Tune, "Sound studio") { app.nav.go(Page.Studio) }, Triple(Icons.Rounded.Explore, "Explore") { app.nav.go(Page.Explore) }, Triple(Icons.Rounded.Insights, "My listening") { app.nav.go(Page.Rotation) })
+                    tools.forEachIndexed { i, x -> key(x.second) { Line(x.first, x.second, null, "", false, i == tools.lastIndex, null, if (tool.isEmpty()) i == 0 else tool == x.second) { if (x.second != "Speed, timer and sound") tool = x.second; x.third() } } } }
                 subjects.groupBy { it.shelf }.forEach { (name, entries) -> key(name) { Shelf(name, entries) } }
                 Brand(Modifier.padding(top = 10.dp))
             }

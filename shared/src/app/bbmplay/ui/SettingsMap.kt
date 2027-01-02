@@ -121,6 +121,8 @@ internal fun allSettings(app: Bbm, form: Form): List<Setting> = buildList {
 
     put(Subject.Music, "Your music server", "navidrome subsonic self hosted lossless stream")
     put(Subject.Music, "Bring your music", "import transfer playlists liked songs spotify apple music youtube deezer tidal jiosaavn file")
+    put(Subject.Music, "Regular YouTube first", "youtube music videos home search")
+    put(Subject.Music, "Music only", "news sports comedy podcasts videos hide restrict only music")
     put(Subject.Music, "Find missing covers", "artwork album pictures own files tags")
     put(Subject.Music, "Country", "region charts new releases radio location")
     put(Subject.Music, "Languages", "suggestions hindi punjabi english tamil bhojpuri telugu recommendations language filter")

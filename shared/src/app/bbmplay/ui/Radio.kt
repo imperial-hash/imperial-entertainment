@@ -43,7 +43,7 @@ internal var stationSought by mutableStateOf(false)
 
 @Composable
 fun RadioView() {
-    val app = LocalApp.current; val menu = LocalMenu.current; val form = LocalForm.current; val sc = rememberCoroutineScope(); val st = rememberLazyListState()
+    val app = LocalApp.current; val menu = LocalMenu.current; val form = LocalForm.current; val tv = form == Form.Tv; val sc = rememberCoroutineScope(); val st = rememberLazyListState()
     // Only what this page shows: the library itself changes every few seconds.
     val saved by remember { app.library.data.map { it.stations }.distinctUntilChanged() }.collectAsState(app.library.data.value.stations)
     val region by remember { app.library.data.map { it.settings.region }.distinctUntilChanged() }.collectAsState(app.library.data.value.settings.region)
@@ -67,7 +67,7 @@ fun RadioView() {
     val popularName = if (homeName != null) "Popular in $homeName" else "Popular near you"
     fun kind(i: Int) { tag = if (tag == i) 0 else i; if (pick == MINE || pick == TRINIDAD) pick = NEAR; if (form != Form.Tv) sc.launch { st.animateScrollToItem(3) } }
 
-    val listTitle = listOfNotNull(when (pick) { TRINIDAD -> "Trinidad & Tobago"; MINE -> "Your stations"; NEAR -> if (query == near && top.size > 3) "More near you" else "Near you"; LOSSLESS -> "Lossless stations"; else -> radioCountries[country].second.takeIf { country > 0 } ?: "Around the world" }, radioTags.getOrNull(tag - 1)?.second?.takeIf { pick != MINE && pick != TRINIDAD }).joinToString(" · ")
+    val listTitle = listOfNotNull(when (pick) { TRINIDAD -> "Trinidad & Tobago"; MINE -> "Your stations"; NEAR -> if (!tv && query == near && top.size > 3) "More near you" else "Near you"; LOSSLESS -> "Lossless stations"; else -> radioCountries[country].second.takeIf { country > 0 } ?: "Around the world" }, radioTags.getOrNull(tag - 1)?.second?.takeIf { pick != MINE && pick != TRINIDAD }).joinToString(" · ")
     // On a phone the search and its filters lie at the bottom, right above the bars, where the thumb is.
     val low = form == Form.Phone; val field = remember { FocusRequester() }; val typed = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     LaunchedEffect(stationSought) { if (stationSought) { delay(350); if (form != Form.Tv) runCatching { field.requestFocus() }; stationSought = false } }
@@ -79,18 +79,19 @@ fun RadioView() {
     Box(Modifier.fillMaxSize()) {
     Rows(state = st, contentPadding = if (low) PaddingValues(top = LocalHead.current + 12.dp, bottom = LocalFoot.current + 92.dp) else pads()) {
         item("head", "head") {
-            PageTop("Radio", sub = "Live stations from all over the world") { if (!low) { adding(46.dp); Spacer(Modifier.width(10.dp)); tuning(46.dp) } }
-            if (!low) Field(q, "Search stations", focus = field, modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = side(), vertical = 6.dp)) { q = it }
+            PageTop("Radio", sub = "Live stations from all over the world") { if (!low && !tv) { adding(46.dp); Spacer(Modifier.width(10.dp)); tuning(46.dp) } }
+            if (!low && !tv) Field(q, "Search stations", focus = field, modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = side(), vertical = 6.dp)) { q = it }
         }
         if (!searching) {
-            item("banner", "banner") { RadioBanner(tuned, homeName, tuned?.let { t -> saved.any { it.id == t.id } } == true, top.isNotEmpty()) { top.randomOrNull()?.let { play(it.track, top, popularName) } } }
-            item("popular", "popular") { if (top.size > 3) Popular(top, popularName, tuned?.id) { play(it, top, popularName) } else if (first.state.value == Load.Busy) PopularGhosts() }
-            item("kinds", "kinds") { KindRow(tag, ::kind) }
+            if (!tv) item("banner", "banner") { RadioBanner(tuned, homeName, tuned?.let { t -> saved.any { it.id == t.id } } == true, top.isNotEmpty()) { top.randomOrNull()?.let { play(it.track, top, popularName) } } }
+            if (!tv) item("popular", "popular") { if (top.size > 3) Popular(top, popularName, tuned?.id) { play(it, top, popularName) } else if (first.state.value == Load.Busy) PopularGhosts() }
+            if (!tv) item("kinds", "kinds") { KindRow(tag, ::kind) }
         }
         item("tabs", "tabs") {
             Heading(listTitle, modifier = Modifier.padding(top = 14.dp))
+            if (tv) Field(q, "Search stations", focus = field, modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = side()).padding(bottom = 10.dp)) { q = it }
             Segments(listOf("T&T", "Mine", "Near you", "Lossless", "World"), if (pick == TRINIDAD) 0 else pick + 1, Modifier.padding(horizontal = side()).widthIn(max = 640.dp).fillMaxWidth(), 48.dp) { n -> val it = if (n == 0) TRINIDAD else n - 1; pick = it; if (it == NEAR || it == WORLD) country = 0 }
-            if (pick != MINE && pick != TRINIDAD && filters) {
+            if (pick != MINE && pick != TRINIDAD && (filters || tv)) {
                 Spacer(Modifier.height(10.dp))
                 Chips(listOf(if (tag == 0) "All kinds" else radioTags[tag - 1].second, radioLanguages[language], if (pick == NEAR) "Near you · $code" else radioCountries[country].second, "Sort · " + radioSorts[sort], if (descending) "↓ Descending" else "↑ Ascending", "Reset"), -1) { when (it) {
                     0 -> menu(Menu.Pick("Kind of station", listOf("All kinds") + radioTags.map { t -> t.second }, tag) { i -> tag = i })
@@ -103,14 +104,14 @@ fun RadioView() {
             Spacer(Modifier.height(10.dp))
         }
         val shown: List<Station> = if (pick == TRINIDAD) TrinidadRadio.search(ask).map { Station(it) } else if (pick == MINE) saved.filter { ask.isEmpty() || it.title.contains(ask, true) || it.artist.contains(ask, true) }.map { Station(it) }
-            else (l.state.value as? Load.Done)?.v?.list.orEmpty().let { if (query == near && top.size > 3) it.drop(TOP) else it }
+            else (l.state.value as? Load.Done)?.v?.list.orEmpty().let { if (!tv && query == near && top.size > 3) it.drop(TOP) else it }
         val state = l.state.value
         if (pick != MINE && pick != TRINIDAD && state is Load.Busy) item("busy") { Busy() }
         else if (pick != MINE && pick != TRINIDAD && state is Load.Failed) item("failed") { Sorry(state.why) { l.again() } }
         else if (shown.isEmpty()) item("none") { when {
             pick == TRINIDAD -> Sorry("No station here has that name", Icons.Rounded.Radio, "Look around the world") { pick = WORLD; country = 0 }
             pick == MINE && ask.isEmpty() -> Sorry("Your favourite stations live here. Press the star on a station to keep it", Icons.Rounded.StarBorder, "Find stations near you") { pick = NEAR }
-            query == near && top.size > 3 -> Sorry("That's every station near you", Icons.Rounded.Radio, "Look around the world") { pick = WORLD; country = 0 }
+            !tv && query == near && top.size > 3 -> Sorry("That's every station near you", Icons.Rounded.Radio, "Look around the world") { pick = WORLD; country = 0 }
             pick != WORLD || country > 0 -> Sorry("No stations found here", Icons.Rounded.Radio, "Look around the world") { pick = WORLD; country = 0 }
             else -> Sorry("No stations found. If you know its stream address, you can add it", Icons.Rounded.Radio, "Add a station") { add(ask.takeIf { "://" in it || '/' in it }.orEmpty()) } } }
         else { if (pick != MINE && pick != TRINIDAD && (state as? Load.Done)?.v?.kept == true) item("kept") { KeptNotice { first.again(); l.again() } }

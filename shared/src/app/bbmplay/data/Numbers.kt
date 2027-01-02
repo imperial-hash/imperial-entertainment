@@ -25,7 +25,7 @@ private fun named(a: Ref?) = a?.takeIf { it.name.isNotBlank() && it.name != "<un
 private fun Play.album(known: Map<String, Track>) = named(al?.let { Ref(it, ad) }) ?: named(known[i]?.album)
 
 /** The song as it can be played again. */
-internal fun Play.track(known: Map<String, Track>): Track = known[i] ?: Track(i, n, if (a.isEmpty()) emptyList() else listOf(Ref(a, ai)), album(known), p, l, source = if (i.length == 11) Source.YouTube else if ("archive.org" in i || "upload.wikimedia.org" in i) Source.Archive else Source.File)
+internal fun Play.track(known: Map<String, Track>): Track = known[i] ?: Track(i, n, if (a.isEmpty()) emptyList() else listOf(Ref(a, ai)), album(known), p, l, source = if (i.length == 11) Source.YouTube else if ("archive.org" in i || "audius.co" in i || "upload.wikimedia.org" in i) Source.Archive else Source.File)
 
 /** [from] is where the stretch begins (null: at the first song), [prior] where the one before it began and [until] where that one is cut off, so that both are equally long. */
 internal fun numbers(all: List<Play>, look: Library.Look, from: Long?, prior: Long?, until: Long, known: Map<String, Track>, zone: ZoneId): Numbers {
