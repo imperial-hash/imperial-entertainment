@@ -23,12 +23,14 @@ class Extras(private val app: Bbm) {
         app.scope.launch { delay(20_000); while (true) { flush(); delay(600_000) } }
     }
 
-    private suspend fun skip(t: Track) { app.player.state.first { it.playing && !it.waiting }; val l = Skips.of(t, app.player.durationMs).toMutableList()
-        while (l.isNotEmpty()) { val at = app.player.positionMs; if (!app.player.state.value.playing || app.player.state.value.waiting) { delay(300); continue }
+    private suspend fun skip(t: Track) { app.player.state.first { it.playing && !it.waiting }; val l = ArrayList<Span>()
+        // Two ways: what others have marked, and what the app hears itself at the end.
+        coroutineScope { var busy = 2; launch { l += runCatching { Skips.of(t, app.player.durationMs) }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList()); busy-- }; launch { app.player.ending(t)?.let { l += Span(it, app.player.durationMs) }; busy-- }
+        while (busy > 0 || l.isNotEmpty()) { val at = app.player.positionMs; if (!app.player.state.value.playing || app.player.state.value.waiting) { delay(300); continue }
             val s = l.firstOrNull { at >= it.from - 60 && at < it.to - 400 }
             // Each part is skipped once: whoever goes back into it wants to hear it.
             if (s != null) { l.remove(s); val end = app.player.durationMs; app.player.seek(if (end > 0) minOf(s.to, end - 300) else s.to); app.say("Skipped a part without music"); delay(400); continue }
-            delay((l.filter { it.from > at }.minOfOrNull { it.from - at } ?: 500L).coerceIn(40, 500)) } }
+            delay((l.filter { it.from > at }.minOfOrNull { it.from - at } ?: 500L).coerceIn(40, 500)) } } }
 
     internal fun wanted(l: List<Track>) = l.filter { t -> !t.live && t.source != Source.File && !app.downloads.has(t.id) && app.downloads.jobs.none { it.track.id == t.id } }
     private fun fetch(l: List<Track>) { val new = wanted(l); if (new.isNotEmpty()) app.downloads.add(new) }

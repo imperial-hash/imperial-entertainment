@@ -65,7 +65,7 @@ fun Spotlight(app: Bbm) { if (LocalForm.current == Form.Tv) { TvSearch(app); ret
                 sug = null
                 if (clean.isEmpty() || full) return@LaunchedEffect
                 delay(180)
-                sug = try { withContext(Dispatchers.IO) { YtMusic.suggest(clean) } }
+                sug = try { withContext(Dispatchers.IO) { YouTube.suggest(clean) } }
                     catch (e: CancellationException) { throw e }
                     catch (_: Exception) { null }
             }
@@ -143,7 +143,7 @@ fun Spotlight(app: Bbm) { if (LocalForm.current == Form.Tv) { TvSearch(app); ret
 
 /** All that was found, by kind. At the foot of the screen the kinds stand right above the field. */
 @Composable internal fun Answers(asked: String, modifier: Modifier, low: Boolean) { val app = LocalApp.current; val sc = rememberCoroutineScope(); var chosenKind by rememberSaveable(asked) { mutableIntStateOf(0) }; val first = remember { app.library.data.value.settings.tube }; val few = LocalForm.current == Form.Tv; val pure = remember { app.library.data.value.settings.musicOnly }; val kinds = ((if (first) listOf("YouTube", SearchKind.All.label) else listOf(SearchKind.All.label, "YouTube")) + SearchKind.entries.drop(1).filter { !pure || it != SearchKind.Videos }.map { it.label } + if (app.server() != null) listOf("My server") else emptyList()).let { l -> if (few) l.filter { it in Few } else l }; val kind = chosenKind.takeIf { it in kinds.indices } ?: 0; val music = SearchKind.entries.firstOrNull { it.label == kinds[kind] }; val tube = kinds[kind] == "YouTube"; val st = key(asked, kind) { rememberLazyListState() }
-    val res = load("search:${kinds[kind]}:$asked") { when { music != null -> { val r = runCatching { YtMusic.search(asked, music) }.onFailure { if (it is CancellationException) throw it }; val songs = music == SearchKind.All || music == SearchKind.Songs || music == SearchKind.Videos
+    val res = load("search:${kinds[kind]}:$asked") { when { music != null -> { val r = runCatching { kotlinx.coroutines.withTimeoutOrNull(6_000) { YtMusic.search(asked, music) } ?: throw java.io.IOException("YouTube Music takes too long to answer") }.onFailure { if (it is CancellationException) throw it }; val songs = music == SearchKind.All || music == SearchKind.Songs || music == SearchKind.Videos
             // Where YouTube Music isn't offered it may find nothing: regular YouTube answers everywhere.
             if (songs && r.getOrNull()?.let { it.entries.isEmpty() && it.top == null } != false) YouTube.find(asked).copy(next = null) else r.getOrThrow().let { if (songs) it.copy(entries = Asked.order(it.entries, asked)) else it } }
         tube -> if (pure) YouTube.find(asked) else YouTube.search(asked).let { it.copy(entries = Asked.order(it.entries, asked)) }; else -> Results(null, app.server()?.search(asked).orEmpty().map { Song(it) }) } }

@@ -52,7 +52,7 @@ internal fun TvSearch(app: Bbm) { val nav = app.nav; val p = paint; val still = 
         val board = remember { FocusRequester() }; val field = remember { FocusRequester() }; val top = remember { FocusRequester() }; val found = remember { FocusRequester() }; var held by remember { mutableStateOf(false) }
         var typing by remember { mutableStateOf(false) }
         fun resumeTyping() = runCatching { board.requestFocus() }.getOrDefault(false)
-        LaunchedEffect(clean, full) { sug = null; if (clean.isEmpty() || full) { sug = null; return@LaunchedEffect }; delay(160); sug = runCatching { withContext(Dispatchers.Default) { YtMusic.suggest(clean) } }.getOrNull() }
+        LaunchedEffect(clean, full) { sug = null; if (clean.isEmpty() || full) { sug = null; return@LaunchedEffect }; delay(160); sug = runCatching { withContext(Dispatchers.Default) { YouTube.suggest(clean) } }.getOrNull() }
         fun all(x: String) { val t = x.trim(); if (t.isEmpty()) return; own = false; if (app.link(t)) { nav.spot = false; return }; app.library.searched(t); q = t; nav.ask = t }
         fun play(t: Track) { nav.spot = false; if (t.source == Source.YouTube) app.player.playSong(t, "Search") else app.player.play(listOf(t), 0, "Search") }
         // Back goes one step: from the answers to the keys, from the TV's own keyboard to this one, then out.

@@ -350,6 +350,10 @@ class Player(private val engine: Engine, private val scope: CoroutineScope, priv
         }
         if (_queue.value.upNext.size < 4 && grows && _queue.value.tracks.any { it.source == Source.YouTube }) grow()
     }
+    /** Where the music of this video is over, once the whole of it has arrived; null when it is music to the end. */
+    suspend fun ending(t: Track): Long? { if (!t.video || t.live || !library.data.value.settings.skipTalk) return null
+        while (_queue.value.current?.id == t.id) { val s = _state.value.stream; val d = if (s == null || s.hls) null else engine.whole(Playable(t, s)); if (d != null) return runCatching { withContext(Dispatchers.IO) { runInterruptible { Outro.cut(t.id, d) } } }.onFailure { if (it is CancellationException) throw it }.getOrNull(); delay(2500) }
+        return null }
     /** The pace at which the DJ let a song in, for the one that plays and the one that waits. */
     private var paced: Pair<String, Float>? = null; private var coming2: Pair<String, Float>? = null
     /** Looks for the best place to go over into [n], while there is still time. Without one the songs follow each other as usual. */
@@ -360,7 +364,7 @@ class Player(private val engine: Engine, private val scope: CoroutineScope, priv
         while (durationMs - positionMs > 45_000 || durationMs <= 0) {
             val a = engine.whole(Playable(now, mine)); val b = engine.whole(Playable(n, s))
             if (a == null || b == null) { delay(3000); if (ticket != generation) return; continue }
-            val mix = runCatching { withContext(Dispatchers.IO) { runInterruptible { Automix.plan(now, n, a, b, sound.dj, paced?.takeIf { it.first == now.id }?.second ?: 1f) } } }.onFailure { if (it is CancellationException) throw it }.getOrNull() ?: return
+            val mix = runCatching { withContext(Dispatchers.IO) { runInterruptible { Automix.plan(now, n, a, b, sound.dj, paced?.takeIf { it.first == now.id }?.second ?: 1f, if (now.video && library.data.value.settings.skipTalk) Outro.cut(now.id, a) else null) } } }.onFailure { if (it is CancellationException) throw it }.getOrNull() ?: return
             currentCoroutineContext().ensureActive()
             if (ticket == generation && !rest && prepared?.first == n.id && following()?.id == n.id && !_state.value.sleepAfterSong && positionMs < mix.outMs - 5000) { coming2 = n.id to mix.rate; engine.next(Playable(n, s, mix)) }
             return

@@ -153,6 +153,7 @@ private fun HomeFeed(regionKey: String) {
         val shelves = sifted((home.state.value as? Load.Done)?.v?.shelves.orEmpty())
         val edit = { editing = true; sc.launch { st.scrollToItem(0) }; Unit }
         item("greeting") { PhoneGreeting { HomeUpdates() } }
+        if (!choosing) item("dj") { DjRow() }
         if (choosing) item("artist-picker") {
             val options = remember(shelves, lately) {
                 lately.artists.map { Card(Kind.Artist, it.id.orEmpty(), it.name, art = it.art) } +
@@ -171,7 +172,6 @@ private fun HomeFeed(regionKey: String) {
             if (picks.isNotEmpty()) item("hero") { PhoneHero(picks) }
         }
         if (mood == null) {
-            item("dj") { DjRow() }
             if (tube && (signed || app.platform.signsIn)) item("tube") { TubeAccount() }
             if (d.recent.isNotEmpty()) item("recent-artwork") { PhoneRecents(d.recent) }
             if (!choosing && !tube) {

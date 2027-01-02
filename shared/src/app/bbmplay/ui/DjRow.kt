@@ -28,6 +28,14 @@ internal fun djMenu(app: Bbm): Menu { val d = app.library.data.value; val mine =
         if (own.isEmpty()) null else QuickAct(Icons.Rounded.Folder, "Songs on this device", songCount(own.size)) { app.djPlays(own.shuffled(), "Auto DJ: This device") }) +
         YouTube.kinds.map { k -> QuickAct(Icons.Rounded.MusicNote, k) { app.djKind(k) } }) }
 
+/** One touch and music plays: what one likes if there is enough of it, or else a style, and never the same start twice. */
+internal fun Bbm.playNow() { val d = library.data.value; val mine = Dj.pick((d.liked + d.recent + d.playlists.flatMap { it.tracks } + d.downloads.values.map { it.track }).distinctBy { it.id }.shuffled(), emptyList())
+    if (mine.size >= 8) djPlays(mine.take(60), "Your mix") else if (mine.isNotEmpty() && mine.first().source == Source.YouTube) { library.sound { it.copy(dj = true) }; player.playRadio(mine.first(), "Your mix") } else djKind(YouTube.kinds.take(4).random()) }
+
+/** The quickest way to music: the button plays at once, the rest of the row offers a choice. */
 @Composable internal fun DjRow() { val app = LocalApp.current; val p = paint; val menu = LocalMenu.current; val on = app.library.data.collectAsState().value.sound.dj; val sh = RoundedCornerShape(22.dp)
-    Row(Modifier.fillMaxWidth().padding(horizontal = side()).tap(sh, sink = 0.985f, label = "Auto DJ") { menu(djMenu(app)) }.clip(sh).background(p.panel.part(if (p.dark) 0.72f else 0.92f)).border(1.dp, p.line, sh).padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-        Lens(Icons.Rounded.GraphicEq, 40.dp); Spacer(Modifier.width(14.dp)); Column(Modifier.weight(1f)) { T("Auto DJ", Type.item); T(if (on) "On: mixing your songs on the beat" else "Pick a style and it mixes song after song", Type.small, color = p.soft) }; Ic(Icons.AutoMirrored.Rounded.KeyboardArrowRight, 22.dp, p.faint) } }
+    Row(Modifier.fillMaxWidth().padding(horizontal = side()).clip(sh).background(p.panel.part(if (p.dark) 0.72f else 0.92f)).border(1.dp, p.line, sh).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).tap(RoundedCornerShape(16.dp), sink = 0.985f, label = "Play my mix") { app.playNow() }.padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape).background(p.accent), contentAlignment = Alignment.Center) { Ic(Icons.Rounded.PlayArrow, 30.dp, p.onAccent) }; Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) { T("Play my mix", Type.item.copy(fontSize = 17.sp)); T(if (on) "Auto DJ is mixing" else "One tap, music non-stop", Type.small, color = p.soft) } }
+        Row(Modifier.height(44.dp).tap(androidx.compose.foundation.shape.CircleShape, label = "Auto DJ styles") { menu(djMenu(app)) }.clip(androidx.compose.foundation.shape.CircleShape).background(p.text.copy(0.08f)).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) { T("Styles", Type.item.copy(fontSize = 14.sp)) } } }

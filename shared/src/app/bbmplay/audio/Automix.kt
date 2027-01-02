@@ -26,8 +26,8 @@ object Automix {
     fun allowed(s: SoundSettings) = s.automix || s.dj
 
     /** Null when the two can't be joined well. Reads and counts: never on the screen's thread. */
-    fun plan(a: Track, b: Track, one: Decoded, two: Decoded, dj: Boolean = false, now: Float = 1f): Mix? { val la = one.facts.ms; val lb = two.facts.ms; if (la < 60_000 || lb < 60_000) return null
-        val end = synchronized(kept) { kept["end:${a.id}:$la"] } ?: edge(read(one, la - TAIL, TAIL + 500), la - TAIL).also { synchronized(kept) { kept["end:${a.id}:$la"] = it } }
+    fun plan(a: Track, b: Track, one: Decoded, two: Decoded, dj: Boolean = false, now: Float = 1f, /** Where the music is over, when talking follows. */ over: Long? = null): Mix? { val la = over ?: one.facts.ms; val lb = two.facts.ms; if (la < 60_000 || lb < 60_000) return null
+        val end = synchronized(kept) { kept["end:${a.id}:$la"] } ?: edge(read(one, la - TAIL, TAIL + if (over == null) 500 else 0), la - TAIL).also { synchronized(kept) { kept["end:${a.id}:$la"] = it } }
         val start = synchronized(kept) { kept["start:${b.id}:$lb"] } ?: edge(read(two, 0, HEAD), 0).also { synchronized(kept) { kept["start:${b.id}:$lb"] = it } }
         return join(end, start, la, dj, now) }
 
