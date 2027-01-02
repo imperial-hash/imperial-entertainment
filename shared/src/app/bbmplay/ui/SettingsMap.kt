@@ -141,6 +141,7 @@ internal fun allSettings(app: Bbm, form: Form): List<Setting> = buildList {
     put(Subject.Downloads, "Playback cache size", "storage memory space offline")
     put(Subject.Downloads, "Clear playback cache", "storage memory space free empty delete")
 
+    put(Subject.Network, "Check YouTube", "test connection search not working slow diagnose help")
     put(Subject.Network, "DNS", "resolver https doh private hostname connection " + DnsMode.entries.joinToString(" ") { it.label })
     put(Subject.Network, "Proxy", "socks http connection vpn")
 

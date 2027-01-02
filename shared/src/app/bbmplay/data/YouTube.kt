@@ -37,8 +37,33 @@ object YouTube {
         }
         wire?.let { return it(endpoint, b) }
         val url = "$HOST/youtubei/v1/$endpoint?prettyPrint=false"; val head = mapOf("User-Agent" to Net.BROWSER, "Origin" to HOST, "Referer" to "$HOST/")
-        return if (own) personal(url, head, b.toString()) else Net.json(url, head, b.toString())
+        return if (own) personal(url, head, b.toString()) else reach(endpoint, head, b.toString())
     }
+    /** The same YouTube under three addresses. Some networks let one of them hang, and a line that died when the phone changed networks can swallow a question without a word. */
+    private val doors = listOf(HOST, "https://youtubei.googleapis.com", "https://m.youtube.com")
+    private val anew by lazy { Net.client.newBuilder().cache(null).connectionPool(okhttp3.ConnectionPool()).build() }
+    /** The address that answered last is asked first. */
+    @Volatile private var door = 0
+    /** One address after the other, without giving up on those before: whoever answers first is heard. Nobody waits longer than [WAIT]. */
+    private suspend fun reach(endpoint: String, head: Map<String, String>, body: String): JsonElement = coroutineScope {
+        val told = kotlinx.coroutines.channels.Channel<Pair<Int, Result<JsonElement>>>(doors.size); val first = door; val order = doors.indices.map { (first + it) % doors.size }; val jobs = ArrayList<kotlinx.coroutines.Job>(); var left = order.size; var why: Throwable? = null
+        fun go(n: Int) { jobs += launch(Dispatchers.Default) { val r = runCatching { knock(doors[order[n]], endpoint, head, body, if (n == 0) Net.client else anew) }; currentCoroutineContext().ensureActive(); told.send(order[n] to r) } }
+        try { var n = 0; go(n++); val end = System.nanoTime() + WAIT * 1_000_000
+            while (left > 0) { val rest = (end - System.nanoTime()) / 1_000_000; if (rest <= 0) break
+                val a = kotlinx.coroutines.withTimeoutOrNull(if (n < order.size) minOf(rest, 2500) else rest) { told.receive() }
+                if (a == null) { if (n < order.size) go(n++) else break } else { a.second.getOrNull()?.let { door = a.first; return@coroutineScope it }; left--; why = why ?: a.second.exceptionOrNull(); if (n < order.size) go(n++) } }
+            throw why ?: IOException("YouTube doesn't answer on this connection") } finally { jobs.forEach { it.cancel() } } }
+    private const val WAIT = 12_000L
+    /** For tests: addresses that never answer. */
+    @Volatile internal var silent = emptySet<String>()
+    internal fun knockFirst(n: Int) { door = n }
+    private suspend fun knock(host: String, endpoint: String, head: Map<String, String>, body: String, line: okhttp3.OkHttpClient): JsonElement { val url = "$host/youtubei/v1/$endpoint?prettyPrint=false"; if (silent.any { it in host }) delay(60_000)
+        return json.parseToJsonElement(line.fetch(Net.request(url, head, body), 14) { r -> if (!r.isSuccessful) throw HttpError(r.code, url); r.body.string() }) }
+    /** What works on this connection and what doesn't, in words one can send to somebody. */
+    suspend fun check(): List<Pair<String, String>> = coroutineScope {
+        suspend fun t(name: String, f: suspend () -> String): Pair<String, String> { val a = System.nanoTime(); val r = try { kotlinx.coroutines.withTimeoutOrNull(12_000) { f() } ?: "No answer in 12 seconds" } catch (e: CancellationException) { throw e } catch (e: Throwable) { "Failed: " + (e.message ?: e.javaClass.simpleName).take(90) }; return name to "$r (${(System.nanoTime() - a) / 1_000_000} ms)" }
+        val body = buildJsonObject { putJsonObject("context") { putJsonObject("client") { put("clientName", "WEB"); put("clientVersion", "2.20261215.01.00"); put("hl", YtMusic.language); put("gl", YtMusic.region) } }; put("query", "soca 2026"); put("params", VIDEOS) }.toString(); val head = mapOf("User-Agent" to Net.BROWSER, "Origin" to HOST, "Referer" to "$HOST/")
+        (doors.mapIndexed { i, d -> async { t("YouTube search ${i + 1}") { read(knock(d, "search", head, body, anew)).entries.size.toString() + " results" } } } + async { t("Suggestions") { words("soca").size.toString() + " words" } } + async { t("YouTube Music") { YtMusic.search("soca", SearchKind.Songs).entries.size.toString() + " results" } } + async { t("Search in the app") { find("avicii wake me up").entries.firstOrNull()?.let { (it as? Song)?.track?.title } ?: "Nothing found" } }).awaitAll() }
     // A redirect must never carry the cookies to another address.
     private val direct by lazy { Net.client.newBuilder().cache(null).followRedirects(false).followSslRedirects(false).build() }
     private suspend fun personal(url: String, head: Map<String, String>, body: String): JsonElement {
@@ -126,7 +151,7 @@ object YouTube {
     /** Only music, from regular YouTube, which answers everywhere. What YouTube Music knows too is music for certain, the rest is told by its name. Each of the two is enough alone. */
     suspend fun music(text: String): Results = coroutineScope {
         val known = aside { catalogue(text) }
-        val r = try { search(text) } catch (e: CancellationException) { throw e } catch (e: Exception) { return@coroutineScope known.soon(6_000)?.takeIf { it.entries.isNotEmpty() }?.let { k -> k.copy(next = k.next?.let { "m:$it" }) } ?: throw e }
+        val r = try { search(text) } catch (e: CancellationException) { throw e } catch (e: Exception) { return@coroutineScope known.soon(2_500)?.takeIf { it.entries.isNotEmpty() }?.let { k -> k.copy(next = k.next?.let { "m:$it" }) } ?: throw e }
         val k = known.soon(); val sure = k?.entries.orEmpty().filterIsInstance<Song>(); val ids = sure.mapTo(HashSet()) { it.track.id }
         val own = r.entries.filter { it is Song && (it.track.id in ids || musical(it.track)) }; val all = (own + sure).distinctBy { it.key }
         Results(null, all.ifEmpty { r.entries }, r.next?.let { "r:$it" } ?: k?.next?.let { "m:$it" }) }
@@ -134,19 +159,22 @@ object YouTube {
     internal var records: suspend (String) -> Results = { YtMusic.search(it, SearchKind.Songs) }
     /** A search by words: the song that was meant comes first. */
     suspend fun find(text: String): Results = coroutineScope { val own = aside { records(text) }
-        val r = try { music(text) } catch (e: CancellationException) { throw e } catch (e: Exception) { own.soon(6_000)?.takeIf { it.entries.isNotEmpty() || it.top != null }?.copy(next = null) ?: throw e }
+        val r = try { music(text) } catch (e: CancellationException) { throw e } catch (e: Exception) { own.soon(1_500)?.takeIf { it.entries.isNotEmpty() || it.top != null }?.copy(next = null) ?: throw e }
         val first = own.soon()?.let { listOfNotNull(it.top as? Song) + it.entries.filterIsInstance<Song>() }.orEmpty().take(8)
         r.copy(top = null, entries = Asked.order((first.take(2) + r.entries + first.drop(2)).distinctBy { it.key }, text)) }
+    private suspend fun words(text: String) = Net.json("https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&ie=utf-8&oe=utf-8&q=${Net.enc(text)}", tries = 1, seconds = 5).list.getOrNull(1).list.mapNotNull { it.str }
     /** Words to go on with. YouTube's own answer comes where YouTube Music has none. */
     suspend fun suggest(text: String): Suggestions { val m = beside.async { runCatching { YtMusic.suggest(text) }.getOrNull()?.takeIf { it.words.isNotEmpty() || it.hits.isNotEmpty() } }
-        val own = beside.async { runCatching { Net.json("https://suggestqueries-clients6.youtube.com/complete/search?client=firefox&ds=yt&q=${Net.enc(text)}", tries = 1, seconds = 5).list.getOrNull(1).list.mapNotNull { it.str } }.getOrDefault(emptyList()) }
-        try { return kotlinx.coroutines.withTimeoutOrNull(700) { m.await() } ?: Suggestions(own.await(), emptyList()) } finally { m.cancel(); own.cancel() } }
-    /** Single songs of a kind, for the DJ: no long mixes. */
-    suspend fun singles(kind: String): List<Track> = coroutineScope { val asks = listOf("$kind songs", "new $kind official video").map { q -> async { runCatching { music(q) }.onFailure { if (it is CancellationException) throw it } } } + async { runCatching { kotlinx.coroutines.withTimeoutOrNull(8_000) { records("$kind hits") } ?: Results(null, emptyList()) }.onFailure { if (it is CancellationException) throw it } }
-        val got = asks.awaitAll(); val l = got.mapNotNull { it.getOrNull() }.flatMapTo(ArrayList()) { r -> r.entries.filterIsInstance<Song>().map { it.track } }; if (l.isEmpty()) got.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }
-        var next = got.first().getOrNull()?.next; var n = 0
-        while (Dj.pick(l, emptyList()).size < 20 && next != null && n++ < 4) { val m = runCatching { musicMore(next!!) }.onFailure { if (it is CancellationException) throw it }.getOrNull() ?: break; l += m.entries.filterIsInstance<Song>().map { it.track }; next = m.next }
-        Dj.pick(l.distinctBy { it.id }.shuffled(), emptyList()) }
+        val own = beside.async { runCatching { words(text) }.getOrDefault(emptyList()) }
+        try { return kotlinx.coroutines.withTimeoutOrNull(500) { m.await() } ?: own.await().let { w -> if (w.isEmpty()) m.await() else Suggestions(w, emptyList()) } ?: Suggestions(emptyList(), emptyList()) } finally { m.cancel(); own.cancel() } }
+    /** Single songs of a kind, for the DJ: no long mixes. The first answer with enough songs is taken, for the music should begin at once. */
+    suspend fun singles(kind: String): List<Track> = coroutineScope { val told = kotlinx.coroutines.channels.Channel<Result<List<Track>>>(3)
+        val jobs = listOf<suspend () -> Results>({ search("$kind official video") }, { search("$kind songs") }, { records("$kind hits") }).map { ask -> launch(Dispatchers.Default) { val r = runCatching { ask().entries.filterIsInstance<Song>().map { it.track } }; currentCoroutineContext().ensureActive(); told.send(r) } }
+        val l = ArrayList<Track>(); var why: Throwable? = null
+        try { kotlinx.coroutines.withTimeoutOrNull(18_000) { for (k in jobs) { val r = told.receive(); r.getOrNull()?.let { l += it }; why = why ?: r.exceptionOrNull(); if (Dj.pick(l, emptyList()).size >= 8) break } } } finally { jobs.forEach { it.cancel() } }
+        val best = Dj.pick(l.distinctBy { it.id }.shuffled(), emptyList()); if (best.isEmpty() && l.isEmpty()) throw why ?: IOException("YouTube doesn't answer on this connection")
+        // Rather a cover or a longer one than silence.
+        best.ifEmpty { l.filter { !it.live && it.seconds in 60..900 }.ifEmpty { l } } }
     suspend fun musicMore(token: String): Results { val at = token.drop(2)
         if (token.startsWith("m:")) return YtMusic.searchMore(at).let { it.copy(next = it.next?.let { n -> "m:$n" }) }
         val r = searchMore(at); return Results(null, r.entries.filter { it is Song && musical(it.track) }.ifEmpty { r.entries }, r.next?.let { "r:$it" }) }

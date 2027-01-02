@@ -214,6 +214,7 @@ private fun SettingsContent() { val app = LocalApp.current; val d by app.library
                 } }
             }
             if (part == "Network") {
+                item { Group("YouTube") { Go("Check YouTube", "Shows what works on this connection", Icons.Rounded.Sensors) { app.checkYouTube(menu) } } }
                 item {
                     Group("Name resolution") {
                         Choice("DNS", DnsMode.entries.map { it.label }, s.dns.ordinal) { i ->
