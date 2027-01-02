@@ -22,9 +22,9 @@ import app.bbmplay.*
 import app.bbmplay.data.*
 import kotlin.math.*
 
-internal val Speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
-/** "1×", "1.5×", "1.25×": no zeros that say nothing. */
-internal fun speedText(v: Float): String { val n = (v * 100).roundToInt(); return "${n / 100}" + (if (n % 100 == 0) "" else "." + "%02d".format(java.util.Locale.ROOT, n % 100).trimEnd('0')) + "×" }
+internal val Speeds = listOf(0.5f, 0.75f, 0.8f, 0.85f, 0.9f, 0.95f, 1f, 1.05f, 1.1f, 1.15f, 1.2f, 1.25f, 1.3f, 1.35f, 1.4f, 1.45f, 1.5f, 1.75f, 2f)
+/** "1×", "1.10×", "1.25×": two digits, so that the steps read alike. */
+internal fun speedText(v: Float): String { val n = (v * 100).roundToInt(); return "${n / 100}" + (if (n % 100 == 0) "" else "." + "%02d".format(java.util.Locale.ROOT, n % 100)) + "×" }
 internal fun Bbm.normalSpeed() { library.sound { it.copy(speed = 1f) }; platform.tick() }
 
 /** A slider as tall as a finger is wide. The sign and the words in it change colour where the filling has reached them. */
@@ -77,7 +77,7 @@ internal fun AppVolume(modifier: Modifier = Modifier) {
 @Composable
 private fun SpeedCard(modifier: Modifier) { val app = LocalApp.current; val data by app.library.data.collectAsState(); val q by app.player.queue.collectAsState(); val p = paint; val v = data.sound.speed; val live = q.current?.live == true
     fun set(x: Float) { if (x != app.library.data.value.sound.speed) app.library.sound { it.copy(speed = x) } }
-    val steps = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+    val steps = listOf(1f, 1.05f, 1.1f, 1.15f, 1.25f)
     Column(modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.height(36.dp), verticalAlignment = Alignment.CenterVertically) {
             T("Playback speed", Type.item, Modifier.weight(1f))
@@ -100,6 +100,7 @@ private fun SpeedCard(modifier: Modifier) { val app = LocalApp.current; val data
         if (app.casts) add { m -> Tile(Icons.Rounded.Cast, "Play on", app.sounding, app.cast.on != null, m) { open(CastSheet) } }
         add { m -> Tile(Icons.Rounded.Bedtime, "Sleep timer", left, left != "Off", m) { open(Menu.Sleep) } }
         add { m -> Tile(Icons.Rounded.AllInclusive, "Endless", if (q.open) "Similar songs follow" else "Stops at the end", q.open, m) { app.player.goOn(!q.open); app.say(if (q.open) "Only these songs, then it stops" else "Similar songs follow this time") } }
+        add { m -> Tile(Icons.Rounded.GraphicEq, "Auto DJ", if (d.sound.dj) "Mixes the songs" else "Off", d.sound.dj, m) { app.dj(!d.sound.dj) } }
         add { m -> Tile(Icons.Rounded.Tune, "Studio", if (d.sound.flat) "As recorded" else "Your sound", !d.sound.flat, m) { open(Menu.StudioMenu) } }
         add { m -> val n = listOf("Cover", "Record", "Orbit"); Tile(Icons.Rounded.Album, "View", n[d.settings.stage.ordinal], false, m) { app.library.settings { it.copy(stage = Stage.entries[(it.stage.ordinal + 1) % Stage.entries.size]) } } }
         if (t?.source == Source.YouTube) add { m -> Tile(Icons.Rounded.Sensors, "Station", "Like this song", false, m) { close(); app.player.playRadio(t, "Station: ${t.title}") } }

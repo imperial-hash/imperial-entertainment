@@ -38,6 +38,8 @@ data class SoundSettings(
     /** Songs run into each other where they fit best, see [Automix]. */
     val automix: Boolean = false,
     val skipSilence: Boolean = false,
+    /** The automatic DJ: every song is mixed into the next, and its pace is brought to that of the one before. */
+    val dj: Boolean = false,
     /** Sends lossless files to the output untouched. */
     val pure: Boolean = false,
     /** And past the phone's mixer, to a USB DAC. */
@@ -50,6 +52,8 @@ data class SoundSettings(
         if (bass > 0.01f) add(EqBand(BandType.LowShelf, 95f, bass * 10f, 0.8f))
         if (clarity > 0.01f) { add(EqBand(BandType.Peak, 3200f, clarity * 3.5f, 0.9f)); add(EqBand(BandType.HighShelf, 9000f, clarity * 5f, 0.7f)) }
     }
+    /** Seconds in which songs run into each other when no better place was found. */
+    val blend: Int get() = if (dj && crossfade == 0) 5 else crossfade
     val flat: Boolean get() = !on || (bands.isEmpty() && width == 0f && crossfeed == 0f && room == 0f && warmth == 0f && balance == 0f && !mono && !orbit && !sing)
 }
 

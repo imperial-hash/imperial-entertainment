@@ -20,7 +20,7 @@ class PlayerTest {
     private val tube = List(3) { Track("t$it", "T$it", listOf(Ref("S")), seconds = 200) }
     private var lib: Library? = null
     private fun with(f: suspend (Player, Deaf, () -> Unit) -> Unit) = runBlocking { val s = CoroutineScope(coroutineContext + Job()); val dir = File(System.getProperty("java.io.tmpdir"), "player${System.nanoTime()}"); val e = Deaf(); var gate = CompletableDeferred<Unit>()
-        val p = Player(e, s, Library(dir, CoroutineScope(Dispatchers.IO)).also { lib = it }, { t, _ -> gate.await(); Stream("/x/${t.id}", "FLAC") }).also { it.similar = { id, more -> asked += id to more; YtMusic.Station(answer(asked.size), "n${asked.size}", null) } }; f(p, e) { gate.complete(Unit); gate = CompletableDeferred() }; s.cancel(); dir.deleteRecursively(); Unit }
+        val p = Player(e, s, Library(dir, CoroutineScope(Dispatchers.IO)).also { l -> lib = l; l.settings { it.copy(listsGoOn = false) } }, { t, _ -> gate.await(); Stream("/x/${t.id}", "FLAC") }).also { it.similar = { id, more -> asked += id to more; YtMusic.Station(answer(asked.size), "n${asked.size}", null) } }; f(p, e) { gate.complete(Unit); gate = CompletableDeferred() }; s.cancel(); dir.deleteRecursively(); Unit }
     private suspend fun settle() = delay(60)
 
     /** A tapped song of a row has the rest of the row behind it, also when nothing similar can be found. */
@@ -110,7 +110,7 @@ class PlayerTest {
     @Test fun aRestoredListStaysAsItWas() = runBlocking { val dir = File(System.getProperty("java.io.tmpdir"), "restored${System.nanoTime()}"); val s = CoroutineScope(coroutineContext + Job())
         // Written by an older version, which knew nothing of open queues.
         dir.mkdirs(); File(dir, "library.json").writeText(json.encodeToString(LibraryData.serializer(), LibraryData(queue = tube, queueIndex = 2, queueFrom = "Gym")).replace(Regex(",?\"queueOpen\":\\w+"), ""))
-        val e = Deaf(); val p = Player(e, s, Library(dir, CoroutineScope(Dispatchers.IO)), { t, _ -> Stream("/x/${t.id}", "FLAC") }).also { it.similar = { id, more -> asked += id to more; YtMusic.Station(answer(1), null, null) } }
+        val e = Deaf(); val p = Player(e, s, Library(dir, CoroutineScope(Dispatchers.IO)).also { l -> l.settings { it.copy(listsGoOn = false) } }, { t, _ -> Stream("/x/${t.id}", "FLAC") }).also { it.similar = { id, more -> asked += id to more; YtMusic.Station(answer(1), null, null) } }
         p.resume(); settle(); assertTrue(p.state.value.playing); p.toEnd(e) {}; assertEquals(tube, p.queue.value.tracks); assertTrue(asked.isEmpty()); s.cancel(); dir.deleteRecursively(); Unit }
     @Test fun stationsAndSingleSongsGoOn() = with { p, _, open ->
         p.playRadio(tube[0]); settle(); open(); settle(); assertEquals(6, p.queue.value.tracks.size); assertTrue(p.queue.value.open)

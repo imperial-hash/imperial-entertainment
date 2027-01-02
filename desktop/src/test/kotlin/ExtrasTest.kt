@@ -84,6 +84,32 @@ class ExtrasTest {
         // No gap: every half second around the change has a drum in it.
         val at = ((m.outMs - 55_000) * 48).toInt(); for (k in -4..12) { val from = at + k * 24_000; assertTrue("half second $k", (from until from + 24_000).maxOf { abs(tape.l[it]) } > 0.2f) } }
 
+    /** The DJ brings the next song to the pace of the one that plays, also when that one was changed itself. */
+    @Test fun theDjMatchesThePace() { val a = edge(song(120.0, 32_000, 0, 31_000), 168_000); val b = edge(song(114.0, 24_000, 900)); assertFalse("without the DJ", Automix.join(a, b, 200_000)!!.beat)
+        for (now in listOf(1f, 0.97f, 1.02f)) { val m = Automix.join(a, b, 200_000, true, now)!!; println("$now $m"); assertTrue(m.beat); assertEquals(120.0 * now / 114, m.rate.toDouble(), 0.006); assertTrue(m.fadeMs in 6000..11_000)
+            // All of B's beats while both are heard, as the ear has them, against A's.
+            for (k in 0..7) { val wall = (900 + k * 60_000 / 114.0 - m.inMs) / m.rate; val at = m.outMs - 168_000 + wall * now; val off = at % 500; assertTrue("$now beat $k off $off", min(off, 500 - off) < 60) } }
+        assertEquals("too far apart", 1f, Automix.join(a, edge(song(90.0, 24_000)), 200_000, true)!!.rate) }
+    /** Heard through the whole engine: the second song has the pace of the first. */
+    @Test fun theDjPlaysTwoPaces() { val d = folder(); val fa = wav(File(d, "a.wav"), song(120.0, 70_000, 0, 69_000)); val fb = wav(File(d, "b.wav"), song(114.0, 65_000, 1000)); val tape = Tape(); val said = LinkedBlockingQueue<String>(); val scope = CoroutineScope(Dispatchers.IO); val e = FfmpegEngine("ffmpeg", SongCache(File(d, "c"), scope, { 1L shl 20 }), { it.id }, { _, _ -> tape })
+        e.listener = object : Engine.Listener { override fun advanced() { said += "advanced" }; override fun ended() { said += "ended" }; override fun failed(track: Track, message: String) { said += message }; override fun changed() {}; override fun measured(track: Track, lufs: Double) {} }
+        fun play(f: File, s: Int, m: Mix? = null) = Playable(Track(f.path, f.name, seconds = s, source = Source.File), Stream(f.path, "WAV"), m)
+        val m = Automix.plan(play(fa, 70).track, play(fb, 65).track, e.whole(play(fa, 70))!!, e.whole(play(fb, 65))!!, true)!!; println("$m"); assertTrue(m.beat && m.rate in 1.045f..1.06f)
+        e.sound(SoundSettings(dj = true, skipSilence = true)); e.load(play(fa, 70), 50_000, true); e.next(play(fb, 65, m)); assertEquals("advanced", said.poll(30, TimeUnit.SECONDS)); assertEquals("ended", said.poll(60, TimeUnit.SECONDS)); e.release(); scope.cancel()
+        assertEquals((m.outMs - 50_000) / 1000.0 + (65_000 - m.inMs) / 1000.0 / m.rate, tape.l.size / 48_000.0, 0.25)
+        // Drums every half second all through: before, while both are heard, and after.
+        fun loud(ms: Double) = ((ms - 40).toInt() * 48 until (ms + 60).toInt() * 48).maxOf { abs(tape.l[it]) }
+        var hit = 0; var miss = 0; val out = m.outMs - 50_000.0; val zero = ((out / 500).toInt()) * 500.0
+        for (k in -6..40) { if (loud(zero + k * 500) > 0.2f) hit++; if (loud(zero + k * 500 + 250) > 0.3f) miss++ }; println("hit $hit miss $miss"); assertTrue("hit $hit", hit >= 45); assertTrue("between the beats $miss", miss <= 2) }
+    /** A long pause is cut short and the clock still tells the place in the song. */
+    @Test fun pausesAreCut() { val d = folder(); val x = FloatArray(11025 * 12) { i -> val t = i / 11025.0; if (t in 4.0..9.0) 0f else (0.4 * sin(2 * PI * 330 * t)).toFloat() }; val f = wav(File(d, "p.wav"), x); val tape = Tape(); val said = LinkedBlockingQueue<String>(); val at = java.util.concurrent.atomic.AtomicLong(); val scope = CoroutineScope(Dispatchers.IO); val e = FfmpegEngine("ffmpeg", SongCache(File(d, "c"), scope, { 1L shl 20 }), { it.id }, { _, _ -> tape })
+        e.listener = object : Engine.Listener { override fun advanced() {}; override fun ended() { at.set(e.positionMs); said += "ended" }; override fun failed(track: Track, message: String) { said += message }; override fun changed() {}; override fun measured(track: Track, lufs: Double) {} }
+        e.sound(SoundSettings(skipSilence = true)); e.load(Playable(Track(f.path, "p", seconds = 12, source = Source.File), Stream(f.path, "WAV")), 0, true); assertEquals("ended", said.poll(20, TimeUnit.SECONDS)); e.release(); scope.cancel()
+        assertEquals(7.7, tape.l.size / 48_000.0, 0.15); assertEquals(12_000.0, at.get().toDouble(), 120.0) }
+    /** New and older copies of the app alike: pauses are skipped and music goes on; what the user changes after that stays. */
+    @Test fun startsWithTheNewWays() = runBlocking<Unit> { val d = folder(); File(d, "library.json").writeText("""{"settings":{"autoplay":false,"listsGoOn":false},"sound":{"skipSilence":false}}"""); val s = CoroutineScope(Dispatchers.IO)
+        for (dir in listOf(d, folder())) { val l = Library(dir, s); assertTrue(l.data.value.settings.autoplay && l.data.value.settings.listsGoOn && l.data.value.sound.skipSilence); l.sound { it.copy(skipSilence = false) }; l.settings { it.copy(listsGoOn = false) }; l.save(); val n = Library(dir, s); assertFalse(n.data.value.sound.skipSilence || n.data.value.settings.listsGoOn) }; s.cancel() }
+
     // ---- the player
     private class Deaf : Engine { override var listener: Engine.Listener? = null; @Volatile var at = 0L; @Volatile var on = false; val jumps = ArrayList<Long>(); val loads = ArrayList<Long>(); var after: Playable? = null; var length = 200_000L
         override val playing get() = on; override val waiting = false; override val positionMs get() = at; override val durationMs get() = length; override val bufferedMs = 90_000L; override val format: String? = null

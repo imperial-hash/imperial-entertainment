@@ -5,40 +5,45 @@ import java.io.IOException
 import kotlin.math.*
 
 /** How one song goes over into the next: this one is left at [outMs], the next comes in at [inMs], and both are heard for [fadeMs]. */
-data class Mix(val outMs: Long, val inMs: Long, val fadeMs: Long, val beat: Boolean = false)
+data class Mix(val outMs: Long, val inMs: Long, val fadeMs: Long, val beat: Boolean = false, /** How much faster the next song plays, so that both have one pace. */ val rate: Float = 1f)
 
 /** Listens to the end of a song and the beginning of the next before they meet, and finds the place where they join best.
  *  Silence is left out, a song that fades away by itself is not faded twice, and two songs of one pace are laid beat upon beat.
- *  Nothing is stretched or shifted in pitch: songs whose pace doesn't match get a short, plain transition instead. */
+ *  Only the DJ changes a pace, by a little and never the pitch: songs that are further apart get a short, plain transition instead. */
 object Automix {
     /** Music as one row of numbers. */
     class Pcm(val data: FloatArray, val rate: Int)
     /** [from] and [to]: where sound begins and ends; [sinks]: where the song starts to fade away by itself, or null. [beats] in ms, empty when there is no clear pace. */
     class Edge(val from: Long, val to: Long, val sinks: Long?, val beatMs: Double, val beats: List<Long>)
     private const val HEAD = 24_000L; private const val TAIL = 32_000L; private const val HOP = 10
+    /** Further than this a changed pace would be noticed. */
+    private const val REACH = 0.08
     private val kept = object : LinkedHashMap<String, Edge>(32, 0.75f, true) { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Edge>?) = size > 60 }
 
     /** Songs that belong together on a record are left as the record has them. */
     fun together(a: Track, b: Track) = a.album != null && b.album != null && (a.album.id != null && a.album.id == b.album.id || a.album.name.isNotBlank() && a.album.name == b.album.name && a.artist == b.artist)
     fun fits(t: Track) = !t.live && (t.seconds == 0 || t.seconds in 60..1200)
-    fun allowed(s: SoundSettings) = s.automix && !s.skipSilence && s.speed == 1f && s.pitch == 1f
+    fun allowed(s: SoundSettings) = s.automix || s.dj
 
     /** Null when the two can't be joined well. Reads and counts: never on the screen's thread. */
-    fun plan(a: Track, b: Track, one: Decoded, two: Decoded): Mix? { val la = one.facts.ms; val lb = two.facts.ms; if (la < 60_000 || lb < 60_000) return null
+    fun plan(a: Track, b: Track, one: Decoded, two: Decoded, dj: Boolean = false, now: Float = 1f): Mix? { val la = one.facts.ms; val lb = two.facts.ms; if (la < 60_000 || lb < 60_000) return null
         val end = synchronized(kept) { kept["end:${a.id}:$la"] } ?: edge(read(one, la - TAIL, TAIL + 500), la - TAIL).also { synchronized(kept) { kept["end:${a.id}:$la"] = it } }
         val start = synchronized(kept) { kept["start:${b.id}:$lb"] } ?: edge(read(two, 0, HEAD), 0).also { synchronized(kept) { kept["start:${b.id}:$lb"] = it } }
-        return join(end, start, la) }
+        return join(end, start, la, dj, now) }
 
-    internal fun join(a: Edge, b: Edge, length: Long): Mix? {
+    /** [now]: how much faster the first song plays already. All times are those of the songs themselves. */
+    internal fun join(a: Edge, b: Edge, length: Long, dj: Boolean = false, now: Float = 1f): Mix? {
         // A long silence at an edge can be hidden music or part of the work.
         if (a.to <= length - TAIL + 4000 || b.from > 12_000) return null
         val into = (b.from - 30).coerceAtLeast(0)
-        val near = a.beatMs > 0 && b.beatMs > 0 && abs(a.beatMs / b.beatMs - 1) < 0.012
-        if (near && a.sinks == null) { val fade = (a.beatMs * 8).toLong().coerceIn(3000, 7000); val target = a.to - fade
+        // The pace at which the next song's beats are as long as those that are heard now.
+        val pace = if (a.beatMs > 0 && b.beatMs > 0) b.beatMs * now / a.beatMs else 0.0
+        val near = pace > 0 && abs(pace - 1) < (if (dj) REACH else 0.012); val rate = if (dj && near) pace.toFloat() else 1f
+        if (near && a.sinks == null) { val fade = (a.beatMs * (if (dj) 16 else 8)).toLong().coerceIn(3000, if (dj) 11_000 else 7000); val target = a.to - fade
             // The next song's first beat falls on one of this song's.
-            val first = b.beats.firstOrNull { it >= into } ; if (first != null) a.beats.filter { it - (first - into) <= target + a.beatMs / 2 && it - (first - into) > length - TAIL }.minByOrNull { abs(it - (first - into) - target) }?.let { k ->
-                val out = k - (first - into); return Mix(out, into, min(fade, a.to - out).coerceAtLeast(1500), true) } }
-        val fade = if (a.sinks != null) (a.to - a.sinks).coerceIn(2000, 8000) else 2500
+            val first = b.beats.firstOrNull { it >= into }; if (first != null) { val lead = ((first - into) * (now / rate)).toLong()
+                a.beats.filter { it - lead <= target + a.beatMs / 2 && it - lead > length - TAIL }.minByOrNull { abs(it - lead - target) }?.let { k -> val out = k - lead; return Mix(out, into, min(fade, a.to - out).coerceAtLeast(1500), true, rate) } } }
+        val fade = if (a.sinks != null) (a.to - a.sinks).coerceIn(2000, 8000) else if (dj) 4000 else 2500
         return Mix((a.to - fade).coerceAtLeast(length - TAIL), into, fade) }
 
     /** [ms] of the song from [from] on, both sides together and at a low rate: enough for loudness and beats. */

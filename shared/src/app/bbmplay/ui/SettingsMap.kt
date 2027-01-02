@@ -105,6 +105,7 @@ internal fun allSettings(app: Bbm, form: Form): List<Setting> = buildList {
     studio(0, "Same loudness for every song", "volume normalise normalize levelling lufs")
     studio(2, "Speed and pitch", "tempo slowed nightcore faster")
     studio(2, "Sing along", "karaoke vocals voice remover")
+    studio(3, "Auto DJ", "dj automatic mix beat tempo party blend")
     studio(3, "Crossfade", "gapless fade between songs")
     studio(3, "Skip silence", "pauses gaps")
     studio(3, "Endless music", "autoplay similar songs radio queue")

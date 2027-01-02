@@ -111,6 +111,7 @@ object YouTube {
     /** What is heard most at home comes first. */
     @Volatile private var carnival = false
     private val tunes get() = if (carnival) listOf("Soca", "Chutney", "Dancehall", "Calypso", "Reggae", "Steelpan", "Hip-hop", "R&B", "Afrobeats", "Bollywood", "Gospel", "Pop") else listOf("Pop", "Hip-hop", "R&B", "Dancehall", "Afrobeats", "Reggae", "Soca", "Rock", "Electronic", "Latin", "Gospel", "Country")
+    val kinds get() = tunes
     private val tuneChips get() = tunes.map { Mood(it, 0L, MINE, it) }
     /** What YouTube Music says to a search. It isn't offered in every country, Trinidad among them, and may have nothing to say there. */
     internal var catalogue: suspend (String) -> Results = { YtMusic.search(it, SearchKind.Videos) }
@@ -121,6 +122,19 @@ object YouTube {
         val k = known.await(); val sure = k?.entries.orEmpty().filterIsInstance<Song>(); val ids = sure.mapTo(HashSet()) { it.track.id }
         val own = r.entries.filter { it is Song && (it.track.id in ids || musical(it.track)) }; val all = (own + sure).distinctBy { it.key }
         Results(null, all.ifEmpty { r.entries }, r.next?.let { "r:$it" } ?: k?.next?.let { "m:$it" }) }
+    /** The official recordings, where YouTube Music has anything to say. */
+    internal var records: suspend (String) -> Results = { YtMusic.search(it, SearchKind.Songs) }
+    /** A search by words: the song that was meant comes first. */
+    suspend fun find(text: String): Results = coroutineScope { val own = async { runCatching { kotlinx.coroutines.withTimeoutOrNull(6_000) { records(text) } }.getOrNull() }
+        val r = try { music(text) } catch (e: CancellationException) { throw e } catch (e: Exception) { own.await()?.takeIf { it.entries.isNotEmpty() || it.top != null }?.copy(next = null) ?: throw e }
+        val first = own.await()?.let { listOfNotNull(it.top as? Song) + it.entries.filterIsInstance<Song>() }.orEmpty().take(8)
+        r.copy(top = null, entries = Asked.order((first.take(2) + r.entries + first.drop(2)).distinctBy { it.key }, text)) }
+    /** Single songs of a kind, for the DJ: no long mixes. */
+    suspend fun singles(kind: String): List<Track> = coroutineScope { val asks = listOf("$kind songs", "new $kind official video").map { q -> async { runCatching { music(q) }.onFailure { if (it is CancellationException) throw it } } } + async { runCatching { kotlinx.coroutines.withTimeoutOrNull(8_000) { records("$kind hits") } ?: Results(null, emptyList()) }.onFailure { if (it is CancellationException) throw it } }
+        val got = asks.awaitAll(); val l = got.mapNotNull { it.getOrNull() }.flatMapTo(ArrayList()) { r -> r.entries.filterIsInstance<Song>().map { it.track } }; if (l.isEmpty()) got.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }
+        var next = got.first().getOrNull()?.next; var n = 0
+        while (Dj.pick(l, emptyList()).size < 20 && next != null && n++ < 4) { val m = runCatching { musicMore(next!!) }.onFailure { if (it is CancellationException) throw it }.getOrNull() ?: break; l += m.entries.filterIsInstance<Song>().map { it.track }; next = m.next }
+        Dj.pick(l.distinctBy { it.id }.shuffled(), emptyList()) }
     suspend fun musicMore(token: String): Results { val at = token.drop(2)
         if (token.startsWith("m:")) return YtMusic.searchMore(at).let { it.copy(next = it.next?.let { n -> "m:$n" }) }
         val r = searchMore(at); return Results(null, r.entries.filter { it is Song && musical(it.track) }.ifEmpty { r.entries }, r.next?.let { "r:$it" }) }

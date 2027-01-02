@@ -142,7 +142,8 @@ private fun face(name: String) = when (name) { "Original" -> Icons.Rounded.Graph
     Column(Modifier.padding(horizontal = side), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Label("Between songs") ; Glassed {
         Knob("Crossfade", if (s.crossfade == 0) "Off: albums play without gaps" else "${s.crossfade} seconds", s.crossfade.toFloat(), 0f..12f, step = 1f) { v -> set { it.copy(crossfade = v.roundToInt()) } }
-        Toggle("Automix", "Listens ahead, leaves out silence and joins songs beat on beat where they fit. Albums stay as they are", s.automix) { set { it.copy(automix = !it.automix) } }
+        Toggle("Auto DJ", "Mixes every song into the next on the beat, matches their pace and keeps similar songs coming", s.dj) { app.dj(!s.dj) }
+        if (!s.dj) Toggle("Automix", "Listens ahead, leaves out silence and joins songs beat on beat where they fit. Albums stay as they are", s.automix) { set { it.copy(automix = !it.automix) } }
         Toggle("Skip silence", "Cuts long pauses inside songs", s.skipSilence) { set { it.copy(skipSilence = !it.skipSilence) } }
         Toggle("Endless music", "Similar songs follow a song you pick by itself", q.autoplay) { val on = !q.autoplay; app.library.settings { it.copy(autoplay = on) }; if (!on) app.player.goOn(false) }
         if (q.autoplay) Toggle("Endless after playlists too", if (q.listsGoOn) "Similar songs also follow playlists, albums and other lists" else "Playlists, albums and other lists play only their own songs, then stop", q.listsGoOn) { val on = !q.listsGoOn; app.library.settings { it.copy(listsGoOn = on) }; if (!on) app.player.goOn(false) }

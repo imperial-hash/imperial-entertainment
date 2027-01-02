@@ -20,7 +20,7 @@ class PanelTest {
         assertFalse(s.follows(5000)); assertEquals(0L, s.step(5000, "a", false, 4_000, 200_000)); assertEquals(10, s.seconds)
         assertEquals("another song", 15_000L, s.step(5200, "b", false, 25_000, 200_000)); assertEquals(10, s.seconds); assertNull(s.step(9000, "b", true, 5, 0)) }
 
-    @Test fun speedsAreShort() = assertEquals(listOf("0.5×", "0.75×", "1×", "1.05×", "1.25×", "1.5×", "2×"), listOf(0.5f, 0.75f, 1f, 1.05f, 1.25f, 1.5f, 2f).map(::speedText))
+    @Test fun speedsAreShort() = assertEquals(listOf("0.50×", "0.75×", "1×", "1.05×", "1.25×", "1.50×", "2×"), listOf(0.5f, 0.75f, 1f, 1.05f, 1.25f, 1.5f, 2f).map(::speedText))
 
     @Test fun barsAddUp() { val today = LocalDate.of(2026, 3, 1); val days = mapOf(today to 60, today.minusDays(6) to 120, today.minusDays(29) to 30, LocalDate.of(2025, 4, 1) to 600)
         for (span in 0..3) { val from = spanStart(span, today); val inside = days.filterKeys { from == null || it >= from }; val b = trend(inside, span, today); assertEquals(Spans[span], inside.values.sum(), b.sumOf { it.seconds }); assertEquals(listOf(7, 30, 12, 12)[span], b.size) }

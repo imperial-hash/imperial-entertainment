@@ -66,7 +66,7 @@ class SettingsTest {
         assertNull(best("zzz")); assertNull(best("  ")); assertTrue(seekSettings("sound", Subject.entries, all).first().place == null) }
 
     /** A library saved by 2.0.17 keeps every chosen value. */
-    @Test fun savedValuesStay() { val d = File("build/kept-${System.nanoTime()}").apply { mkdirs() }; val s = Settings(look = app.bbmplay.data.Look.Black, accent = 0xFF00FF00, quality = Quality.Saver, downloads = Quality.Balanced, downloadMany = 4, cacheMb = 5120, hideExplicit = true, region = "FR", serverHost = "https://a.b", lyricsSize = 1.2f, lyricsOffset = 150, learns = false, dns = DnsMode.Google, welcomed = true)
+    @Test fun savedValuesStay() { val d = File("build/kept-${System.nanoTime()}").apply { mkdirs() }; val s = Settings(look = app.bbmplay.data.Look.Black, accent = 0xFF00FF00, quality = Quality.Saver, downloads = Quality.Balanced, downloadMany = 4, cacheMb = 5120, hideExplicit = true, region = "FR", serverHost = "https://a.b", lyricsSize = 1.2f, lyricsOffset = 150, learns = false, dns = DnsMode.Google, welcomed = true, eased = true)
         File(d, "library.json").writeText(json.encodeToString(LibraryData.serializer(), LibraryData(settings = s))); val app = Bbm(Shots.Fake(Form.Desk, d)); assertEquals(s, app.library.data.value.settings)
         runBlocking(Dispatchers.Main) { app.nav.go(Page.SettingsPage); val sc = ImageComposeScene(1320, 860, Density(1f), coroutineContext = Dispatchers.Main) { BbmApp(app, Form.Desk) }; val l = Look(app, sc, "kept"); l.run(30); for (x in Subject.entries) { app.nav.part = x.id; l.run(5) }; sc.close() }
         assertEquals("looking changes nothing", s, app.library.data.value.settings); app.scope.cancel(); d.deleteRecursively() }

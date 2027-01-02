@@ -161,7 +161,7 @@ internal fun heroCards(shelves: List<Shelf>, saved: List<Card>, most: Int = 6): 
 /** The ways out of Explore. */
 @Composable internal fun PhoneDoors() {
     val app = LocalApp.current; val shape = RoundedCornerShape(24.dp)
-    val doors = listOf(Triple("New releases", Icons.Rounded.NewReleases, Page.Listing("New releases", More("FEmusic_new_releases_albums"))), Triple("Radio", Icons.Rounded.Radio, Page.RadioPage), Triple("Free FLAC music", Icons.Rounded.Stadium, Page.ConcertsPage), Triple("Studio", Icons.Rounded.Tune, Page.Studio))
+    val doors = listOf(Triple("New releases", Icons.Rounded.NewReleases, Page.Listing("New releases", More("FEmusic_new_releases_albums"))), Triple("Radio", Icons.Rounded.Radio, Page.RadioPage), Triple("Studio", Icons.Rounded.Tune, Page.Studio))
     Column(Modifier.padding(horizontal = side()), verticalArrangement = Arrangement.spacedBy(10.dp)) { doors.chunked(2).forEach { r -> Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) { r.forEach { (name, icon, to) ->
         Row(Modifier.weight(1f).fillMaxHeight().heightIn(min = 68.dp).raisedCard(shape).tap(shape, label = name) { app.nav.go(to) }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) { Sign(icon); T(name, Type.item.copy(fontSize = 15.sp), Modifier.padding(start = 11.dp), lines = 2) } } } } }
 }

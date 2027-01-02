@@ -56,7 +56,9 @@ data class Settings(
     /** On a phone: the music ends when the app is swiped out of the recent apps. */
     val stopSwept: Boolean = false,
     /** Similar songs also follow playlists, albums and other lists that were chosen; [autoplay] alone means single songs. */
-    val listsGoOn: Boolean = false,
+    val listsGoOn: Boolean = true,
+    /** Since 2.1.7 long pauses are skipped and the music goes on after every list, unless the user says otherwise. Set once, also where an older version had run. */
+    val eased: Boolean = false,
     /** The languages suggested songs may be in, as codes; empty means all. */
     val tongues: List<String> = emptyList(),
 )
@@ -120,6 +122,7 @@ class Library(private val dir: File, private val scope: CoroutineScope) {
         _data = MutableStateFlow(read(file) ?: read(File(dir, "library.new")) ?: read(File(dir, "library.old")) ?: LibraryData()); spot = _data.value.queuePosition
         runCatching { json.decodeFromString<Spot>(spots.readText()) }.getOrNull()?.let { s -> val d = _data.value
             if (d.queue.getOrNull(d.queueIndex)?.id == s.song) { spot = s.ms; _data.value = d.copy(queuePosition = s.ms) } }
+        if (!_data.value.settings.eased) change { d -> d.copy(settings = d.settings.copy(eased = true, autoplay = true, listsGoOn = true), sound = if (d.masterRestore == null) d.sound.copy(skipSilence = true) else d.sound, masterRestore = d.masterRestore?.let { it.copy(sound = it.sound.copy(skipSilence = true)) }) }
         if (!_data.value.playlistsTidied) change { d -> val (lists, put) = combineCopies(d.playlists); d.copy(playlists = lists, combined = d.combined + put, playlistsTidied = true) }
         Net.configureDns(_data.value.settings)
         scope.launch(Dispatchers.IO) {
@@ -170,7 +173,7 @@ class Library(private val dir: File, private val scope: CoroutineScope) {
             masterRestore = MasterRestore(s.quality, s.mobile, s.downloads, d.sound),
             settings = s.copy(quality = Quality.Best, mobile = Quality.Best, downloads = Quality.Best),
             sound = d.sound.copy(on = false, even = false, pure = true, speed = 1f, pitch = 1f,
-                crossfade = 0, skipSilence = false, automix = false)
+                crossfade = 0, skipSilence = false, automix = false, dj = false)
         ) else d.copy(masterRestore = null, sound = saved.sound,
             settings = s.copy(quality = saved.quality, mobile = saved.mobile, downloads = saved.downloads))
     }

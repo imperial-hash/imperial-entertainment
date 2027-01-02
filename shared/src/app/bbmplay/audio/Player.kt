@@ -203,7 +203,7 @@ class Player(private val engine: Engine, private val scope: CoroutineScope, priv
     }
     private fun start(at: Long, play: Boolean = true) {
         val t = _queue.value.current ?: return; val ms = if (t.live) 0L else at
-        generation++; stalled = 0; lastPosition = -1L; rest = false; coming = ms; heard = 0; counted = false; preparing?.cancel(); loading?.cancel(); reconnect?.cancel(); reconnect = null
+        generation++; paced = null; coming2 = null; stalled = 0; lastPosition = -1L; rest = false; coming = ms; heard = 0; counted = false; preparing?.cancel(); loading?.cancel(); reconnect?.cancel(); reconnect = null
         // The old song stops at once: the tap has an answer before the network has.
         engine.pause()
         _state.update { it.copy(waiting = play, error = null, stream = null, playing = play) }
@@ -345,21 +345,24 @@ class Player(private val engine: Engine, private val scope: CoroutineScope, priv
             currentCoroutineContext().ensureActive()
             if (ticket != generation || following()?.id != n.id || rest) return@launch
             prepared = n.id to s
-            engine.level(n, library.loudness(n.id)); engine.next(Playable(n, s))
+            engine.level(n, library.loudness(n.id)); coming2 = null; engine.next(Playable(n, s))
             join(n, s, ticket)
         }
         if (_queue.value.upNext.size < 4 && grows && _queue.value.tracks.any { it.source == Source.YouTube }) grow()
     }
+    /** The pace at which the DJ let a song in, for the one that plays and the one that waits. */
+    private var paced: Pair<String, Float>? = null; private var coming2: Pair<String, Float>? = null
     /** Looks for the best place to go over into [n], while there is still time. Without one the songs follow each other as usual. */
     private suspend fun join(n: Track, s: Stream, ticket: Long) {
         val now = _queue.value.current ?: return; val mine = _state.value.stream ?: return
-        if (!Automix.allowed(library.data.value.sound) || !Automix.fits(now) || !Automix.fits(n) || now.id == n.id || Automix.together(now, n) || mine.hls || s.hls) return
+        val sound = library.data.value.sound
+        if (!Automix.allowed(sound) || !Automix.fits(now) || !Automix.fits(n) || now.id == n.id || !sound.dj && Automix.together(now, n) || mine.hls || s.hls) return
         while (durationMs - positionMs > 45_000 || durationMs <= 0) {
             val a = engine.whole(Playable(now, mine)); val b = engine.whole(Playable(n, s))
             if (a == null || b == null) { delay(3000); if (ticket != generation) return; continue }
-            val mix = runCatching { withContext(Dispatchers.IO) { runInterruptible { Automix.plan(now, n, a, b) } } }.onFailure { if (it is CancellationException) throw it }.getOrNull() ?: return
+            val mix = runCatching { withContext(Dispatchers.IO) { runInterruptible { Automix.plan(now, n, a, b, sound.dj, paced?.takeIf { it.first == now.id }?.second ?: 1f) } } }.onFailure { if (it is CancellationException) throw it }.getOrNull() ?: return
             currentCoroutineContext().ensureActive()
-            if (ticket == generation && !rest && prepared?.first == n.id && following()?.id == n.id && !_state.value.sleepAfterSong && positionMs < mix.outMs - 5000) engine.next(Playable(n, s, mix))
+            if (ticket == generation && !rest && prepared?.first == n.id && following()?.id == n.id && !_state.value.sleepAfterSong && positionMs < mix.outMs - 5000) { coming2 = n.id to mix.rate; engine.next(Playable(n, s, mix)) }
             return
         }
     }
@@ -381,7 +384,7 @@ class Player(private val engine: Engine, private val scope: CoroutineScope, priv
                 val got = runCatching { withContext(Dispatchers.Default) { similar(seed.id, station) } }.onFailure { if (it is CancellationException) throw it }.getOrNull() ?: break
                 station = got.next
                 val have = (_queue.value.tracks + fresh).mapTo(HashSet()) { it.id }
-                fresh += withContext(Dispatchers.Default) { val d = library.data.value; val tongues = Tongues.chosen(d.settings); val own = (root ?: seed).let { Tongues.of(it, d)?.tongue }; library.taste().order(got.tracks.filter { it.id !in have && Tongues.fits(it, d, tongues, own) }) }
+                fresh += withContext(Dispatchers.Default) { val d = library.data.value; val tongues = Tongues.chosen(d.settings); val own = (root ?: seed).let { Tongues.of(it, d)?.tongue }; library.taste().order(got.tracks.filter { it.id !in have && Tongues.fits(it, d, tongues, own) }).let { l -> if (d.sound.dj) Dj.pick(l, _queue.value.tracks + fresh) else l } }
                 if (fresh.size >= 5 || station == null) break
             }
             if (fresh.isEmpty()) none()
@@ -408,7 +411,7 @@ class Player(private val engine: Engine, private val scope: CoroutineScope, priv
         if (token != generation || coming != null || rest || prepared == null || prepared?.first != following()?.id) return@launch // the user was faster and chose for himself
         finish(); val q = _queue.value
         val i = when { q.repeat == Repeat.One -> q.index; q.index < q.tracks.lastIndex -> q.index + 1; else -> 0 }
-        _queue.value = q.copy(index = i); heard = 0; counted = false; generation++; retried = null; stalled = 0; lastPosition = -1L
+        _queue.value = q.copy(index = i); paced = coming2; coming2 = null; heard = 0; counted = false; generation++; retried = null; stalled = 0; lastPosition = -1L
         _state.update { it.copy(stream = prepared?.second, error = null) }; prepared = null; preparing = null; sync(); remember()
     } }
     override fun ended() { val token = generation; scope.launch {
@@ -416,7 +419,7 @@ class Player(private val engine: Engine, private val scope: CoroutineScope, priv
         val current = _queue.value.current ?: return@launch
         val at = positionMs
         _loop.value?.let { l -> if (l.b != null && l.id == current.id) { start(l.a); return@launch } }
-        if (current.live || (current.interrupted(at, durationMs) && !library.data.value.sound.skipSilence)) {
+        if (current.live || current.interrupted(at, durationMs)) {
             stopped(current, "The stream ended early. Press play to reconnect.", current.live)
             return@launch
         }
