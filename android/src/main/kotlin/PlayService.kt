@@ -91,7 +91,7 @@ class PlayService : MediaLibraryService() {
     }
     override fun onGetSession(c: MediaSession.ControllerInfo): MediaLibrarySession? { begin(); return session }
     /** A television doesn't call the service back by itself. */
-    override fun onStartCommand(i: Intent?, f: Int, id: Int): Int { begin(); if (i?.action == PRESS) pressed(i.getStringExtra("press")); val r = super.onStartCommand(i, f, id); return if (BuildConfig.TV) START_NOT_STICKY else r }
+    override fun onStartCommand(i: Intent?, f: Int, id: Int): Int { begin(); if (i?.action == PRESS) pressed(i.getStringExtra("press")); val r = super.onStartCommand(i, f, id); return if (Device.tv) START_NOT_STICKY else r }
     /** A button outside the app that starts the music: the service stands in front before the first sound, as Android 17 wants, and steps back if none comes. */
     private fun pressed(what: String?) {
         val nm = getSystemService(android.app.NotificationManager::class.java)
@@ -108,7 +108,7 @@ class PlayService : MediaLibraryService() {
     fun end() { buttons?.cancel(); if (carHosts.isNotEmpty()) { carHosts.clear(); (application as BbmApplication).car.controller(false) }; session?.let { session = null; if (isSessionAdded(it)) removeSession(it); it.player.release(); it.release() } }
     /** Swiped out of the recent apps: a phone plays on unless the user wants it to end. The lock screen is a task of its own and doesn't count, and a car that shows the app keeps its music. */
     override fun onTaskRemoved(i: Intent?) { val a = application as BbmApplication
-        if (BuildConfig.TV) a.curtain.fall() else {
+        if (Device.tv) a.curtain.fall() else {
             if (app.library.data.value.settings.stopSwept && carHosts.isEmpty() && i?.component?.className != LockActivity::class.java.name) app.player.close()
             if (!app.player.state.value.playing) a.hush()
         }
@@ -119,7 +119,7 @@ class PlayService : MediaLibraryService() {
     private val carHosts = mutableSetOf<MediaSession.ControllerInfo>()
     private inner class Tree : MediaLibrarySession.Callback {
         override fun onPostConnect(session: MediaSession, controller: MediaSession.ControllerInfo) {
-            if (!BuildConfig.TV && session.isAutoCompanionController(controller) && carHosts.add(controller)) {
+            if (!Device.tv && session.isAutoCompanionController(controller) && carHosts.add(controller)) {
                 (application as BbmApplication).car.controller(true)
             }
         }

@@ -8,11 +8,10 @@ Get the newest version from [Releases](https://github.com/imperial-hash/imperial
 
 | Device | File |
 | --- | --- |
-| Android phone or tablet (Android 8 or later) | `Imperial-Entertainment.apk` |
-| Fire TV (Fire OS 6, 7 or 8) and Android TV | `Imperial-Entertainment-FireTV.apk` |
-| Windows 10 or 11, 64-bit | `Imperial-Entertainment-Setup.exe` |
+| Android phones, tablets, Android TV, and Fire TV (Fire OS 6, 7 or 8) | `Imperial-Entertainment-<version>.apk` |
+| Windows 10 or 11, 64-bit | `Imperial-Entertainment-<version>-Setup.exe` |
 
-Fire TV sticks that run Vega OS can't install Android apps.
+The app recognises the device by itself; it needs Android 7.1 or later. Fire TV sticks that run Vega OS can't install Android apps.
 
 After the first install, the app looks for new versions on this page by itself. You can also check in **Settings > Updates**.
 
@@ -21,8 +20,7 @@ After the first install, the app looks for new versions on this page by itself. 
 You need JDK 21 and the Android SDK.
 
 ```
-./gradlew :android:assemblePhoneRelease
-./gradlew -Pabi=armeabi-v7a :android:assembleTvRelease
+./gradlew :android:assembleRelease
 ./gradlew -Pdesktop -Pwindows :desktop:classpath    # then packaging/windows.sh
 ```
 

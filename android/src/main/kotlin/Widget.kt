@@ -90,7 +90,7 @@ class Widget : AppWidgetProvider() {
         }
         /** Android 17 gives an app in the background neither sound nor focus unless a foreground service is up already, so music that starts here starts in the service. */
         private fun wake(a: BbmApplication, what: String): Boolean {
-            if (BuildConfig.TV || a.bbm.player.queue.value.current == null && a.bbm.library.data.value.recent.isEmpty()) return false
+            if (Build.VERSION.SDK_INT < 26 || Device.tv || a.bbm.player.queue.value.current == null && a.bbm.library.data.value.recent.isEmpty()) return false
             return runCatching { a.startForegroundService(Intent(a, PlayService::class.java).setAction(PlayService.PRESS).putExtra("press", what)) }.getOrNull() != null
         }
 

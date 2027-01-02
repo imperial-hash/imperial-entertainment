@@ -109,6 +109,8 @@ interface Platform {
     val front: Boolean get() = true; fun updateReady(version: String) {}
     /** The name of the file for this device in a release, or null when it updates another way. */
     fun updateFile(names: List<String>): String? = null
+    /** The version inside a downloaded file, where the system can tell before it is installed. */
+    fun versionIn(file: File): String? = null
     fun tick() {}
     /** Keeps the screen from going dark while [on]. */
     fun awake(on: Boolean) {}
@@ -663,7 +665,8 @@ class Updates(private val app: Bbm) {
             if (stale()) return
             val v = r["tag_name"].str.orEmpty().trimStart('v'); val names = r["assets"].list.associateBy { it["name"].str.orEmpty() }
             val f = app.platform.updateFile(names.keys.toList())?.let { names[it] }
-            if (newer(v, app.platform.version) && f != null && f["digest"].str?.startsWith("sha256:") == true) { val n = Release(v, r["body"].str.orEmpty(), f["name"].str!!, f["browser_download_url"].str!!, f["size"].long ?: 0, f["digest"].str!!.removePrefix("sha256:"))
+            if (f != null && f["digest"].str == "sha256:${wrong()}") { if (!quiet) note = MIXED; found = null; ready = null; card = false }
+            else if (newer(v, app.platform.version) && f != null && f["digest"].str?.startsWith("sha256:") == true) { val n = Release(v, r["body"].str.orEmpty(), f["name"].str!!, f["browser_download_url"].str!!, f["size"].long ?: 0, f["digest"].str!!.removePrefix("sha256:"))
                 val cached = withContext(Dispatchers.IO) {
                     File(dir, n.file).takeIf { it.isFile && it.length() == n.size && sum(it) == n.sha }
                 }
@@ -684,6 +687,9 @@ class Updates(private val app: Bbm) {
         } catch (e: CancellationException) { throw e } catch (e: Exception) { if (!quiet && !stale()) note = if ((e as? HttpError)?.code == 404) "The update page isn't public, or has no release yet" else "Couldn't look for updates: ${e.message}" }
     }
     private val dir get() = File(app.platform.cache, "update"); private var offered = ""; private var hand = false
+    /** The fingerprint of a file that turned out to hold no newer version: it is not fetched again and again. */
+    private val bad get() = File(app.platform.cache, "update-wrong")
+    private suspend fun wrong() = withContext(Dispatchers.IO) { runCatching { bad.readText() }.getOrNull() }
     private fun sum(f: File): String { val md = java.security.MessageDigest.getInstance("SHA-256"); f.inputStream().use { i -> val b = ByteArray(1 shl 16); while (true) { val k = i.read(b); if (k < 0) break; md.update(b, 0, k) } }; return md.digest().joinToString("") { "%02x".format(it) } }
     /** Says once that there is something new, and once that it is ready; what was put aside stays aside until the next start. */
     private fun offer() { val r = found ?: return; val k = "${r.sha}${ready != null}"; if (offered == k) return; offered = k; card = true; if (ready != null && !app.platform.front) app.platform.updateReady(r.version) }
@@ -713,7 +719,8 @@ class Updates(private val app: Bbm) {
                             java.io.FileOutputStream(part, on).use { o -> val i = x.body.byteStream(); while (true) { val k = i.read(b); if (k < 0) { if (n < r.size) throw java.io.EOFException("Incomplete update"); break }; ensureActive(); if (n + k > r.size) throw java.io.IOException("Unexpected update size"); o.write(b, 0, k); n += k; if (n > furthest) { furthest = n; misses = 0 }; val now = System.nanoTime(); if (now - told > 200_000_000L || n >= r.size) { told = now; val dt = (now - at) / 1e9; if (dt > 0.5) { val v = (n - mark) / dt; pace = if (pace == 0.0) v else pace * 0.6 + v * 0.4; mark = n; at = now }; val s = pace.toLong(); withContext(Dispatchers.Main) { got = n; speed = s; progress = (n.toFloat() / r.size.coerceAtLeast(1)).coerceIn(0f, 1f); if ((hand || app.platform.form != Form.Desk) && app.downloads.jobs.isEmpty()) app.platform.loading(Loading(1, "Imperial Entertainment ${r.version}", progress ?: 0f, s, false, update = true)) } } } } }
                         if (part.length() < r.size) throw java.io.IOException("The network stopped") } catch (e: CancellationException) { throw e } catch (e: java.io.IOException) { ensureActive(); if (++misses > 5) throw e; delay(1500L * misses) }
                     ensureActive(); if (sum(part) != r.sha) { part.delete(); withContext(Dispatchers.Main) { got = 0 }; throw java.io.IOException("The file arrived damaged") }
-                    f.delete(); if (!part.renameTo(f)) throw java.io.IOException("There is no room for the file")
+                    f.delete(); app.platform.versionIn(part)?.let { if (!newer(it, app.platform.version)) { part.delete(); runCatching { bad.writeText(r.sha) }; withContext(Dispatchers.Main) { got = 0; found = null; card = false; if (hand) app.say(MIXED) }; throw java.io.IOException("the file on the update page is version $it") } }
+                    if (!part.renameTo(f)) throw java.io.IOException("There is no room for the file")
                 }
                 ready = f; if (hand && app.platform.front) install() else offer()
             } catch (e: CancellationException) { throw e } catch (e: Exception) { if (hand) note = "The update didn't arrive: ${plain(e)}" }
@@ -721,7 +728,8 @@ class Updates(private val app: Bbm) {
         }
     }
     private fun plain(e: Exception) = if (e is java.net.UnknownHostException) "no connection" else e.message ?: "try again"
-    companion object { /** The page whose releases the app follows. */ const val REPO = "imperial-hash/imperial-entertainment"
+    companion object { private const val MIXED = "The file on the update page is a version you already have. The right one still has to be put there"
+        /** The page whose releases the app follows. */ const val REPO = "imperial-hash/imperial-entertainment"
         fun newer(a: String, b: String): Boolean { fun p(v: String) = v.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
             val x = p(a); val y = p(b); for (i in 0 until maxOf(x.size, y.size)) { val d = (x.getOrNull(i) ?: 0) - (y.getOrNull(i) ?: 0); if (d != 0) return d > 0 }; return false } }
 }

@@ -96,7 +96,7 @@ class Car(private val c: Context) {
 
     fun start(app: Bbm) {
         owner = app
-        if (BuildConfig.TV) return
+        if (Device.tv) return
         val f = IntentFilter("androidx.car.app.connection.action.CAR_CONNECTION_UPDATED").apply {
             addAction(UiModeManager.ACTION_ENTER_CAR_MODE)
             addAction(UiModeManager.ACTION_EXIT_CAR_MODE)
@@ -112,7 +112,7 @@ class Car(private val c: Context) {
 
     fun look() {
         val app = owner ?: return
-        if (BuildConfig.TV) return
+        if (Device.tv) return
         bluetooth = prefs.getBoolean("bluetooth", false) && allowed()
         val checkRadio = bluetooth
         probe?.cancel()

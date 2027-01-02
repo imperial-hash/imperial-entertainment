@@ -21,9 +21,9 @@ import java.nio.*
 @Config(qualifiers = "w960dp-h540dp-land-xhdpi")
 @Suppress("DEPRECATION")
 class LeaveTest {
-    init { Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocateDirect(16)); androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(!BuildConfig.TV) }
+    init { Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocateDirect(16)); androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(!Device.tv) }
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
-    private val a get() = ApplicationProvider.getApplicationContext<BbmApplication>(); private val app get() = a.bbm; private val tv = BuildConfig.TV
+    private val a get() = ApplicationProvider.getApplicationContext<BbmApplication>(); private val app get() = a.bbm; private val tv = Device.tv
     private fun pass(ms: Long) { rule.mainClock.autoAdvance = false; shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms)) }
     private fun tell(what: String, why: String? = null) { a.sendBroadcast(Intent(what).apply { why?.let { putExtra("reason", it) } }); pass(50) }
     private fun to(s: Lifecycle.State) { rule.activityRule.scenario.moveToState(s); pass(50) }

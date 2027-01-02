@@ -43,11 +43,13 @@ import javax.crypto.spec.GCMParameterSpec
 
 class BbmApplication : Application() {
     val car by lazy { Car(this) }; val droid by lazy { Droid(this) }; val bbm by lazy { Bbm(droid) }; val curtain by lazy { Curtain(this) }; var service: PlayService? = null
-    override fun onCreate() { super.onCreate(); if (packageName != getProcessName2()) return
+    override fun onCreate() { super.onCreate(); Device.look(this); if (packageName != getProcessName2()) return
+        // A closed television app stays closed: no key brings its music back.
+        runCatching { packageManager.setComponentEnabledSetting(android.content.ComponentName(this, HeadsetKey::class.java), if (Device.tv) PackageManager.COMPONENT_ENABLED_STATE_DISABLED else PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, PackageManager.DONT_KILL_APP) }
         // The service comes to life with the first song, and the widget follows along.
         bbm.scope.launch { bbm.player.state.map { it.playing }.distinctUntilChanged().filter { it }.collect { if (curtain.down) launch(Dispatchers.Main) { if (curtain.down) bbm.player.close() } else { runCatching { startService(Intent(this@BbmApplication, PlayService::class.java)) }; link() } } }
-        app.bbmplay.ui.pictures(bbm.platform, null, bbm.covers); car.start(bbm); runCatching { Lookout.plan(this) }; curtain.start(); if (!BuildConfig.TV) runCatching { LockActivity.watch(this) }; if (!BuildConfig.TV) bbm.scope.launch(Dispatchers.IO) { runCatching { shortcuts() } }
-        if (!BuildConfig.TV) Widget.follow(this, bbm)
+        app.bbmplay.ui.pictures(bbm.platform, null, bbm.covers); car.start(bbm); runCatching { Lookout.plan(this) }; curtain.start(); if (!Device.tv) runCatching { LockActivity.watch(this) }; if (!Device.tv) bbm.scope.launch(Dispatchers.IO) { runCatching { shortcuts() } }
+        if (!Device.tv) Widget.follow(this, bbm)
     }
     override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) app.bbmplay.ui.forgetPages(12) else if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && level < android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) app.bbmplay.ui.forgetPages(20) }
     /** What the app's own icon offers when it is held. */
@@ -75,7 +77,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     /** A film lies on its side and has the screen to itself. A tablet, a fold and a television stay as they are held. */
-    fun wide(on: Boolean) { if (BuildConfig.TV) return; val narrow = resources.configuration.smallestScreenWidthDp < 600
+    fun wide(on: Boolean) { if (Device.tv) return; val narrow = resources.configuration.smallestScreenWidthDp < 600
         requestedOrientation = if (on && narrow) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply { systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE; val bars = androidx.core.view.WindowInsetsCompat.Type.systemBars(); if (on) hide(bars) else show(bars) } }
     fun openFile(kinds: Array<String> = arrayOf("*/*"), f: (Picked) -> Unit) { fileDone = f; runCatching { pickAny.launch(kinds) }.onFailure { fileDone = null; app.say("No file picker on this device") } }
@@ -151,7 +153,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0)); if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         super.onCreate(b); droid.activity = this; droid.light(); val curtain = (application as BbmApplication).curtain; curtain.rise()
         // The last Back closes the app on a television; the pages register later and come first.
-        if (BuildConfig.TV) onBackPressedDispatcher.addCallback(this) { if (!app.nav.back()) { curtain.fall(); finishAndRemoveTask() } }
+        if (Device.tv) onBackPressedDispatcher.addCallback(this) { if (!app.nav.back()) { curtain.fall(); finishAndRemoveTask() } }
         // Before Android 12 the logo of the start is the window's own ground: it must not lie behind the pages.
         if (Build.VERSION.SDK_INT < 31) window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF0B090B.toInt()))
         // The mark of the start picture grows towards the eye and the app stands behind it.
@@ -166,18 +168,18 @@ class MainActivity : ComponentActivity() {
         }
         if (b == null) read(intent)
         // The colour behind the start is covered from then on; a television need not paint it under every picture.
-        swift(); if (BuildConfig.TV) window.decorView.postDelayed({ window.setBackgroundDrawable(null) }, 3_000)
+        swift(); if (Device.tv) window.decorView.postDelayed({ window.setBackgroundDrawable(null) }, 3_000)
         if (droid.floats) app.scope.launch { kotlinx.coroutines.flow.combine(app.player.state.map { it.playing }.distinctUntilChanged(), app.library.data.map { it.settings.autoFloat to it.settings.floatShape }.distinctUntilChanged(), androidx.compose.runtime.snapshotFlow { app.nav.open to app.nav.side }, app.player.queue.map { it.current?.id }.distinctUntilChanged(), app.library.data.map { it.liked }.distinctUntilChanged { a, b -> a === b }) { a, f, o, t, l -> listOf(a, f, o, t, l.any { it.id == t }) }.distinctUntilChanged().takeWhile { !isDestroyed }.collect { runCatching { setPictureInPictureParams(shape()) } } }
         // Once the cover has come to rest, Android learns where it stands: the home gesture grows the small window out of it.
         if (droid.floats) app.scope.launch { androidx.compose.runtime.snapshotFlow { app.coverAt?.toList() }.distinctUntilChanged().takeWhile { !isDestroyed }.collectLatest { delay(250); if (!isDestroyed && !small) runCatching { setPictureInPictureParams(shape()) } } }
-        if (!BuildConfig.TV) app.scope.launch { runCatching { androidx.window.layout.WindowInfoTracker.getOrCreate(this@MainActivity).windowLayoutInfo(this@MainActivity).takeWhile { !isDestroyed }.collect { i -> val f = i.displayFeatures.filterIsInstance<androidx.window.layout.FoldingFeature>().firstOrNull { it.state == androidx.window.layout.FoldingFeature.State.HALF_OPENED || it.isSeparating }
+        if (!Device.tv) app.scope.launch { runCatching { androidx.window.layout.WindowInfoTracker.getOrCreate(this@MainActivity).windowLayoutInfo(this@MainActivity).takeWhile { !isDestroyed }.collect { i -> val f = i.displayFeatures.filterIsInstance<androidx.window.layout.FoldingFeature>().firstOrNull { it.state == androidx.window.layout.FoldingFeature.State.HALF_OPENED || it.isSeparating }
             app.fold = f?.let { val level = it.orientation == androidx.window.layout.FoldingFeature.Orientation.HORIZONTAL; if (level) Fold(true, it.bounds.top, it.bounds.bottom) else Fold(false, it.bounds.left, it.bounds.right) } } } }
-        if (Build.VERSION.SDK_INT >= 33 && !BuildConfig.TV) lifecycle.addObserver(androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) app.scope.launch { app.player.state.first { it.playing }; if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && !asked) { asked = true; runCatching { notes.launch(Manifest.permission.POST_NOTIFICATIONS) } } } })
+        if (Build.VERSION.SDK_INT >= 33 && !Device.tv) lifecycle.addObserver(androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) app.scope.launch { app.player.state.first { it.playing }; if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && !asked) { asked = true; runCatching { notes.launch(Manifest.permission.POST_NOTIFICATIONS) } } } })
     }
     private var asked = false
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); setIntent(i); read(i) }
     /** As smooth as the screen can be, at the size it has now; asked again when the app moves to another screen or is unfolded. */
-    @Suppress("DEPRECATION") private fun swift() { runCatching { val d = windowManager.defaultDisplay; val m = d.mode; d.supportedModes.filter { it.physicalWidth == m.physicalWidth && it.physicalHeight == m.physicalHeight }.maxByOrNull { it.refreshRate }?.takeIf { !BuildConfig.TV && it.refreshRate > m.refreshRate + 1 }?.let { best -> window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId } } } }
+    @Suppress("DEPRECATION") private fun swift() { runCatching { val d = windowManager.defaultDisplay; val m = d.mode; d.supportedModes.filter { it.physicalWidth == m.physicalWidth && it.physicalHeight == m.physicalHeight }.maxByOrNull { it.refreshRate }?.takeIf { !Device.tv && it.refreshRate > m.refreshRate + 1 }?.let { best -> window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId } } } }
     override fun onConfigurationChanged(c: android.content.res.Configuration) { super.onConfigurationChanged(c); swift() }
     private fun read(i: Intent?) { i ?: return; if (i.getBooleanExtra("player", false)) app.nav.show(); if (i.getBooleanExtra("update", false)) { i.removeExtra("update"); Lookout.quiet(this); app.nav.open = false; app.nav.spot = false; app.scope.launch { app.updates.look(false); if (app.updates.found == null) app.updates.note?.let(app::say) } }; if (i.getBooleanExtra("downloads", false)) app.nav.go(Page.Mine2("downloads"))
         when (i.getStringExtra("go")) { "search" -> { app.nav.open = false; app.nav.spot = true }; "station", "resume" -> app.continueListening(); "liked" -> app.nav.go(Page.Mine2("liked")) }; i.removeExtra("go")
@@ -185,7 +187,7 @@ class MainActivity : ComponentActivity() {
         if (i.action == MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) { val q = i.getStringExtra(SearchManagerQuery).orEmpty(); app.scope.launch { runCatching { if (q.isBlank()) app.continueListening() else YtMusic.search(q, SearchKind.Songs).entries.filterIsInstance<Song>().firstOrNull()?.let { app.player.playSong(it.track, "Search: $q") } } } } }
     override fun onStart() { super.onStart(); (application as BbmApplication).curtain.open() }
     override fun onUserInteraction() { super.onUserInteraction(); (application as BbmApplication).curtain.rise() }
-    override fun onStop() { super.onStop(); if (!isChangingConfigurations) (application as BbmApplication).curtain.let { if (isFinishing) it.fall() else it.gone() }; app.scope.launch(Dispatchers.IO) { app.library.save() }; /* A place found in the app while paused shows on the home screen too. */ if (!BuildConfig.TV) app.scope.launch { Widget.draw(applicationContext, app) } }
+    override fun onStop() { super.onStop(); if (!isChangingConfigurations) (application as BbmApplication).curtain.let { if (isFinishing) it.fall() else it.gone() }; app.scope.launch(Dispatchers.IO) { app.library.save() }; /* A place found in the app while paused shows on the home screen too. */ if (!Device.tv) app.scope.launch { Widget.draw(applicationContext, app) } }
     override fun onDestroy() { allowed?.complete(false); if (droid.activity === this) droid.activity = null; super.onDestroy() }
     fun open(f: (String) -> Unit) { textDone = f; runCatching { pick.launch(arrayOf("*/*")) }.onFailure { app.say("No file picker on this device") } }
     fun write(name: String, text: String, f: (Boolean) -> Unit) { saving = text to f; runCatching { val type = when (name.substringAfterLast(".")) { "csv" -> "text/csv"; "txt" -> "text/plain"; else -> "application/json" }; save.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE,name)) }.onFailure { app.say("No file picker on this device") } }
@@ -210,7 +212,7 @@ class Droid(private val c: Context) : Platform, CarOptions {
         if (on) activity?.enableCarAudio() else carMode.bluetoothMode(false)
     }
     var activity: MainActivity? = null
-    override val form = if (BuildConfig.TV) Form.Tv else Form.Phone
+    override val form = if (Device.tv) Form.Tv else Form.Phone
     override val version: String = BuildConfig.VERSION_NAME
     override val dir = File(c.filesDir, "library"); override val cache: File = c.cacheDir
     override val country: String get() = (c.getSystemService(android.telephony.TelephonyManager::class.java)?.networkCountryIso?.uppercase()?.ifEmpty { null } ?: countryBy(java.util.Locale.getDefault().country, java.util.TimeZone.getDefault()))
@@ -221,7 +223,7 @@ class Droid(private val c: Context) : Platform, CarOptions {
     @androidx.annotation.RequiresApi(33) private class Bend : app.bbmplay.ui.GlassLens { private val program = android.graphics.RuntimeShader(app.bbmplay.ui.Smoke.LENS)
         override fun of(width: Float, height: Float, edge: Float, depth: Float, through: Float, corner: Float, bright: Float, base: Float): androidx.compose.ui.graphics.RenderEffect { program.setFloatUniform("size", width, height); program.setFloatUniform("edge", edge); program.setFloatUniform("depth", depth); program.setFloatUniform("through", through); program.setFloatUniform("corner", corner); program.setFloatUniform("bright", bright); program.setFloatUniform("base", base); return android.graphics.RenderEffect.createRuntimeShaderEffect(program, "content").asComposeRenderEffect() } }
     private val memory by lazy { c.getSystemService(android.app.ActivityManager::class.java)?.let { m -> if (m.isLowRamDevice) 0L else android.app.ActivityManager.MemoryInfo().also { m.getMemoryInfo(it) }.totalMem } ?: Long.MAX_VALUE }
-    override val weak by lazy { BuildConfig.TV && memory < 1_700_000_000L }
+    override val weak by lazy { Device.tv && memory < 1_700_000_000L }
     override val hasVoice get() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).resolveActivity(c.packageManager) != null
     // Named one by one: the shrinker drops what it does not see used.
     private fun faces(weight: FontWeight, vararg ids: Int) = Font(ids[(weight.weight / 100 - 4).coerceIn(0, 4)], weight)
@@ -238,7 +240,7 @@ class Droid(private val c: Context) : Platform, CarOptions {
     }
     override fun font(weight: FontWeight) = Font(when (weight.weight) { 400 -> R.font.figtree_400; 500 -> R.font.figtree_500; 600 -> R.font.figtree_600; 700 -> R.font.figtree_700; else -> R.font.figtree_800 }, weight)
     override val exact get() = android.os.Build.VERSION.SDK_INT >= 34
-    override fun engine(cache: SongCache, key: (Track) -> String): Engine = ExoEngine(c, cache, key, BuildConfig.TV, ::decoded)
+    override fun engine(cache: SongCache, key: (Track) -> String): Engine = ExoEngine(c, cache, key, Device.tv, ::decoded)
     override val films = listOf("H264", "VP9")
     @androidx.compose.runtime.Composable override fun Film(show: Cinema.Show, modifier: androidx.compose.ui.Modifier, ready: () -> Unit) = FilmScreen(show, modifier, ready)
     override fun wide(on: Boolean) { activity?.wide(on) }
@@ -256,23 +258,23 @@ class Droid(private val c: Context) : Platform, CarOptions {
         go(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newUri(c.contentResolver, name, u) }, "Share lyrics")) }.getOrDefault(false))
     override fun copy(text: String) { c.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Imperial Entertainment", text)) }
     override fun pickText(done: (String) -> Unit) { activity?.open(done) }
-    override val picks = !BuildConfig.TV
+    override val picks = !Device.tv
     override fun pickPicture(done: (Picked) -> Unit) { activity?.openFile(arrayOf("image/*"), done) }
     override fun still(picture: ByteArray, side: Int) = stillOf(picture, side)
     @androidx.compose.runtime.Composable override fun Moving(file: File, modifier: androidx.compose.ui.Modifier) = MovingPicture(file, modifier)
     override fun pickFile(done: (Picked) -> Unit) { activity?.openFile(f = done) }
     override fun saveText(name: String, text: String, done: (Boolean) -> Unit) { activity?.write(name, text, done) }
     override fun pickFolder(done: (String) -> Unit) { activity?.folder(done) }
-    override val floats = !BuildConfig.TV && c.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    override val floats = Build.VERSION.SDK_INT >= 26 && !Device.tv && c.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
     override fun float() { activity?.float() }
-    override val locks = !BuildConfig.TV; override val lockAllowed get() = BuildConfig.TV || android.provider.Settings.canDrawOverlays(c)
+    override val locks = !Device.tv; override val lockAllowed get() = Device.tv || android.provider.Settings.canDrawOverlays(c)
     override fun allowLock() { if (!go(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${c.packageName}"))) && !go(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${c.packageName}")))) (c as BbmApplication).bbm.say("Open Android's settings, Imperial Entertainment, Display over other apps") }
     override fun stations(): java.io.InputStream = c.resources.openRawResource(R.raw.stations)
     override fun badge() = android.graphics.BitmapFactory.decodeResource(c.resources, R.raw.badge).apply { setHasMipMap(true) }.asImageBitmap()
     override fun hasArt(t: Track): Boolean { val a = t.art ?: return false; if (!a.startsWith("content:")) return true; return runCatching { if (Build.VERSION.SDK_INT >= 29) c.contentResolver.loadThumbnail(Uri.parse(a), android.util.Size(64, 64), null).recycle() else c.contentResolver.openInputStream(Uri.parse(a))!!.close() }.isSuccess }
     override fun listen(done: (String) -> Unit) { activity?.hear(done) }
     private val tube = YouTubeAccount(c).also { app.bbmplay.data.YouTube.account = it }
-    override val signsIn = !BuildConfig.TV
+    override val signsIn = !Device.tv
     override fun signIn() { activity?.let { it.startActivity(Intent(it, SignInActivity::class.java)) } }
     override fun signOut() = tube.leave()
     private val google = DeviceAccount(c).also { app.bbmplay.data.YouTube.device = it }
@@ -358,12 +360,12 @@ class Droid(private val c: Context) : Platform, CarOptions {
     private fun ffmpeg(a: List<String>): Boolean { val x = start(a, true); x.inputStream.readBytes(); return x.waitFor() == 0 }
     // ---- where songs are kept: the music folder, cards and USB sticks by name, or any folder the user points at
     private val disks get() = c.getSystemService(android.os.storage.StorageManager::class.java)
-    override fun places(): List<Place> = buildList { add(Place("", "Music/Imperial Entertainment", if (BuildConfig.TV) "This television" else "This device", room(Environment.getExternalStorageDirectory())))
+    override fun places(): List<Place> = buildList { add(Place("", "Music/Imperial Entertainment", if (Device.tv) "This television" else "This device", room(Environment.getExternalStorageDirectory())))
         if (Build.VERSION.SDK_INT >= 30) { val there = runCatching { MediaStore.getExternalVolumeNames(c) }.getOrDefault(emptySet()); disks?.storageVolumes?.forEach { v -> val n = v.mediaStoreVolumeName; if (!v.isPrimary && n != null && n in there && v.state == Environment.MEDIA_MOUNTED) add(Place("vol:$n", v.getDescription(c) ?: "Card", "Music/Imperial Entertainment", v.directory?.let(::room) ?: -1)) } } }
     private fun room(f: File) = runCatching { android.os.StatFs(f.path).availableBytes }.getOrDefault(-1L)
     override fun placed(id: String): Place = places().firstOrNull { it.id == id } ?: if (id.startsWith("vol:")) Place(id, "Card or stick that is not here", "Put it in again, or choose another place") else runCatching { val d = android.provider.DocumentsContract.getTreeDocumentId(Uri.parse(id)); Place(id, d.substringAfter(':').ifEmpty { "The whole card" }, if (d.startsWith("primary:")) "This device" else "Card or cloud", if (d.startsWith("primary:")) room(Environment.getExternalStorageDirectory()) else -1) }.getOrDefault(Place(id, "A folder of yours"))
     override val picksPlace get() = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).resolveActivity(c.packageManager) != null
-    override val reveals get() = !BuildConfig.TV
+    override val reveals get() = !Device.tv
     override fun reveal(file: String?, place: String) { val dir = if (place.startsWith("content:")) runCatching { val u = Uri.parse(place); android.provider.DocumentsContract.buildDocumentUriUsingTree(u, android.provider.DocumentsContract.getTreeDocumentId(u)) }.getOrNull() else android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Music/Imperial Entertainment")
         val seen = dir != null && go(Intent(Intent.ACTION_VIEW).setDataAndType(dir, "vnd.android.document/directory").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); if (!seen) android.widget.Toast.makeText(c, "Look in ${placed(place).name}", android.widget.Toast.LENGTH_LONG).show() }
     override fun loading(l: Loading?) { if (l != null && Build.VERSION.SDK_INT >= 33 && !asked) { asked = true; activity?.let { a -> (c as BbmApplication).bbm.scope.launch { a.allow(Manifest.permission.POST_NOTIFICATIONS) } } }; LoadService.show(c, l) }
@@ -395,7 +397,8 @@ class Droid(private val c: Context) : Platform, CarOptions {
     override fun secret(key: String): String? = open.getOrPut(key) { box.getString(key, null)?.let { s -> runCatching { val b = Base64.decode(s, 0); Cipher.getInstance("AES/GCM/NoPadding").run { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, b, 0, 12)); String(doFinal(b, 12, b.size - 12)) } }.getOrNull() } }
     override fun secret(key: String, value: String?) { open[key] = value; if (value == null) box.edit().remove(key).apply() else { val x = Cipher.getInstance("AES/GCM/NoPadding"); x.init(Cipher.ENCRYPT_MODE, key()); box.edit().putString(key, Base64.encodeToString(x.iv + x.doFinal(value.toByteArray()), Base64.NO_WRAP)).apply() } }
 
-    override fun updateFile(names: List<String>) = names.firstOrNull { it.endsWith(".apk") && ("FireTV" in it) == BuildConfig.TV }
+    override fun updateFile(names: List<String>) = names.firstOrNull { it.endsWith(".apk") && "FireTV" !in it }
+    @Suppress("DEPRECATION") override fun versionIn(file: File) = runCatching { c.packageManager.getPackageArchiveInfo(file.path, 0)?.versionName }.getOrNull()
     override fun install(file: File) { Lookout.quiet(c); val app = (c as BbmApplication).bbm; app.scope.launch { if (withContext(Dispatchers.IO) { runCatching { Installer.start(c, file) } }.isFailure) { app.updates.over(null); if (!Installer.window(c, file)) app.updates.over("Android's installer didn't open") } } }
     override val front get() = activity?.lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) == true
     override fun updateReady(version: String) = Lookout.tell(c, "Imperial Entertainment $version is ready", "Downloaded and checked. Touch to install", true)

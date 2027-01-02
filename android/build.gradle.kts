@@ -19,17 +19,11 @@ android {
     compileSdk { this.version = release(37) { minorApiLevel = 2 } }
     defaultConfig {
         applicationId = "app.bbmplay.player.yt"
-        minSdk = 26
+        minSdk = 25
         targetSdk = 36
         versionCode = providers.gradleProperty("app.code").get().toInt()
         versionName = version
         ndk { abiFilters += providers.gradleProperty("abi").getOrElse("arm64-v8a,armeabi-v7a").split(',') }
-    }
-    // Phones and tablets, and Android TV: two packages from one source.
-    flavorDimensions += "device"
-    productFlavors {
-        create("phone") { dimension = "device"; buildConfigField("boolean", "TV", "false") }
-        create("tv") { dimension = "device"; minSdk = 25; applicationId = "app.bbmplay.tv"; buildConfigField("boolean", "TV", "true") }
     }
     sourceSets["main"].kotlin.directories.add("../shared/src")
     sourceSets["main"].res.directories.add("../shared/res")
